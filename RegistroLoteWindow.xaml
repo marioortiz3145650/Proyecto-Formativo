@@ -1,0 +1,353 @@
+﻿<Window x:Class="login.RegistroLoteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Agregar Lote" Height="450" Width="540"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent">
+
+    <Window.Resources>
+        <!-- Estilo para TextBox -->
+        <Style x:Key="ModernTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Margin" Value="0,4,0,12"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="BorderBrush" Value="#CCCCCC"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4">
+                            <ScrollViewer x:Name="PART_ContentHost"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="#0C7A2C"/>
+                    <Setter Property="BorderThickness" Value="2"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ✅ Estilo para TextBox Deshabilitado (ID) -->
+        <Style x:Key="DisabledTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource ModernTextBoxStyle}">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="Background" Value="#F5F5F5"/>
+            <Setter Property="Foreground" Value="#666666"/>
+            <Setter Property="BorderBrush" Value="#DDDDDD"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+        </Style>
+
+        <!-- Estilo para DatePicker -->
+        <Style x:Key="ModernDatePickerStyle" TargetType="DatePicker">
+            <Setter Property="Margin" Value="0,4,0,12"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="BorderBrush" Value="#CCCCCC"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Padding" Value="4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DatePicker">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <DatePickerTextBox x:Name="PART_TextBox"
+                                                   Grid.Column="0"
+                                                   Background="Transparent"
+                                                   BorderThickness="0"
+                                                   Padding="4,2"
+                                                   FontSize="{TemplateBinding FontSize}"/>
+                                <Button x:Name="PART_Button"
+                                        Grid.Column="1"
+                                        Width="24"
+                                        Background="#0C7A2C"
+                                        BorderThickness="0"
+                                        Cursor="Hand"
+                                        Margin="2,0,0,0">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}"
+                                                    CornerRadius="3"
+                                                    Padding="2">
+                                                <Path Data="M8 7V3M8 17V13M12 7V3M12 17V13M4 21H16M4 10H16M4 14H16M4 18H16"
+                                                      Stroke="White"
+                                                      StrokeThickness="1.5"
+                                                      Stretch="Uniform"
+                                                      Width="12"
+                                                      Height="12"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                                <Popup x:Name="PART_Popup"
+                                       AllowsTransparency="True"
+                                       Placement="Bottom"
+                                       PlacementTarget="{Binding ElementName=PART_TextBox}"
+                                       StaysOpen="False"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsFocused" Value="True">
+                                <Setter Property="BorderBrush" Value="#0C7A2C"/>
+                                <Setter Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Estilo para etiquetas -->
+        <Style x:Key="LabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#333333"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+
+        <!-- Estilo para Botón Principal (Agregar) -->
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#0C7A2C"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#0A6324"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Estilo para Botón Cancelar (ROJO) -->
+        <Style x:Key="CancelButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#DC3545"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Width" Value="120"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#C82333"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Estilo para Botón X de cerrar -->
+        <Style x:Key="CloseButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#666666"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="16"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#FF5C5C"/>
+                    <Setter Property="Foreground" Value="White"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Estilo para CheckBox Moderno con texto dinámico -->
+        <Style x:Key="ModernCheckBoxStyle" TargetType="CheckBox">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#0C7A2C"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,20,0,0"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Content" Value="✓ Lote Activo"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="checkBoxBorder"
+                                    Width="26" Height="26"
+                                    Background="#0C7A2C"
+                                    BorderBrush="#0C7A2C"
+                                    BorderThickness="2"
+                                    CornerRadius="5">
+                                <Grid>
+                                    <Path x:Name="checkMark"
+                                          Data="M 5,13 L 10,18 L 20,7"
+                                          Stroke="White"
+                                          StrokeThickness="3"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+
+                            <TextBlock x:Name="contentText"
+                                       Text="{TemplateBinding Content}"
+                                       Margin="12,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       FontWeight="{TemplateBinding FontWeight}"/>
+                        </StackPanel>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="False">
+                                <Setter TargetName="checkBoxBorder" Property="Background" Value="#E0E0E0"/>
+                                <Setter TargetName="checkBoxBorder" Property="BorderBrush" Value="#BDBDBD"/>
+                                <Setter TargetName="checkMark" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="contentText" Property="Text" Value="✗ Lote Inactivo"/>
+                                <Setter TargetName="contentText" Property="Foreground" Value="#757575"/>
+                            </Trigger>
+
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="checkBoxBorder" Property="Background" Value="#0C7A2C"/>
+                                <Setter TargetName="checkBoxBorder" Property="BorderBrush" Value="#0C7A2C"/>
+                                <Setter TargetName="checkMark" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="contentText" Property="Text" Value="✓ Lote Activo"/>
+                                <Setter TargetName="contentText" Property="Foreground" Value="#0C7A2C"/>
+                            </Trigger>
+
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="checkBoxBorder" Property="BorderBrush" Value="#0A6324"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- Contenedor principal -->
+    <Border Background="White" CornerRadius="10" Margin="10">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" Direction="270" ShadowDepth="2" BlurRadius="8" Opacity="0.25"/>
+        </Border.Effect>
+
+        <Grid Margin="20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Título con botón X -->
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="4"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Rectangle Fill="#0C7A2C" RadiusX="2" RadiusY="2"/>
+                <TextBlock x:Name="lblTitulo" Grid.Column="1" Text="Agregar Lote" FontSize="18" FontWeight="Bold" 
+                           Foreground="#222222" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                <Button Grid.Column="2" Content="✕" Style="{StaticResource CloseButtonStyle}"
+                        Click="BtnCancelar_Click" ToolTip="Cerrar"/>
+            </Grid>
+
+            <!-- Formulario -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Columna Izquierda -->
+                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                    <!-- ✅ ID (Auto-generado, visible pero deshabilitado) -->
+                    <TextBlock x:Name="lblId" Text="ID Lote" Style="{StaticResource LabelStyle}" Visibility="Visible"/>
+                    <TextBox x:Name="txtId" Style="{StaticResource DisabledTextBoxStyle}" 
+                             Text="Auto-generado" 
+                             IsEnabled="False"
+                             Background="LightGray"
+                             Foreground="#666666"
+                             FontWeight="Bold"/>
+
+                    <TextBlock Text="Total de Gallinas" Style="{StaticResource LabelStyle}"/>
+                    <TextBox x:Name="txtTotalGallinas" Style="{StaticResource ModernTextBoxStyle}"/>
+
+                    <TextBlock Text="Raza" Style="{StaticResource LabelStyle}"/>
+                    <TextBox x:Name="txtRaza" Style="{StaticResource ModernTextBoxStyle}"/>
+
+                    <TextBlock Text="Fecha de Inicio" Style="{StaticResource LabelStyle}"/>
+                    <DatePicker x:Name="dpFechaInicio" Style="{StaticResource ModernDatePickerStyle}"/>
+                </StackPanel>
+
+                <!-- Columna Derecha -->
+                <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                    <TextBlock Text="Galpón" Style="{StaticResource LabelStyle}"/>
+                    <TextBox x:Name="txtGalpon" Style="{StaticResource ModernTextBoxStyle}"/>
+
+                    <TextBlock Text="Edad Inicial (semanas)" Style="{StaticResource LabelStyle}"/>
+                    <TextBox x:Name="txtEdad" Style="{StaticResource ModernTextBoxStyle}"/>
+
+                    <TextBlock Text="Fecha Fin (opcional)" Style="{StaticResource LabelStyle}"/>
+                    <DatePicker x:Name="dpFechaFin" Style="{StaticResource ModernDatePickerStyle}"/>
+
+                    <CheckBox x:Name="chkActivo" 
+                              IsChecked="True" 
+                              Style="{StaticResource ModernCheckBoxStyle}"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Botones -->
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,20,0,0">
+                <Button Content="Agregar" Width="300" Style="{StaticResource PrimaryButtonStyle}" 
+                        Click="BtnAgregar_Click" Margin="0,0,12,0"/>
+                <Button Content="Cancelar" Style="{StaticResource CancelButtonStyle}" 
+                        Click="BtnCancelar_Click"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,206 @@
+﻿<Window x:Class="login.RegistrarProduccionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Registrar Producción" 
+        Height="580" Width="480"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize">
+
+    <Window.Resources>
+        <!-- Estilo para Botones Redondeados -->
+        <Style x:Key="RoundedButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="45"/>
+            <Setter Property="Padding" Value="20,10"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Opacity" Value="0.9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Estilo para TextBox con Borde Redondeado -->
+        <Style x:Key="RoundedTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#CCCCCC"/>
+            <Setter Property="Background" Value="#F8F9FA"/>
+            <Setter Property="TextAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ScrollViewer x:Name="PART_ContentHost" 
+                                          Margin="10,0"
+                                          VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="25">
+        <StackPanel>
+
+            <!-- TÍTULO -->
+            <TextBlock Text="📦 Registrar Producción"
+                       FontSize="22" FontWeight="Bold"
+                       Foreground="#0C7A2C"
+                       Margin="0 0 0 20"/>
+
+            <!-- FECHA Y LOTE (EN FILA) -->
+            <Grid Margin="0 0 0 15">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Margin="0 0 10 0">
+                    <TextBlock Text="Fecha" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <DatePicker x:Name="dpFecha" 
+                                Height="40"
+                                Padding="8"
+                                HorizontalAlignment="Stretch"
+                                BorderThickness="1"
+                                BorderBrush="#CCCCCC">
+                        <DatePicker.Resources>
+                            <Style TargetType="DatePickerTextBox">
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="DatePickerTextBox">
+                                            <Border Background="#FFFFFF"
+                                                    CornerRadius="6">
+                                                <Grid>
+                                                    <ScrollViewer x:Name="PART_ContentHost" 
+                                                                  Margin="10,0"
+                                                                  VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </DatePicker.Resources>
+                    </DatePicker>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Margin="10 0 0 0">
+                    <TextBlock Text="Lote" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <ComboBox x:Name="cbLote"
+                              Height="40"
+                              Padding="8"
+                              HorizontalAlignment="Stretch"
+                              BorderThickness="1"
+                              BorderBrush="#CCCCCC">
+                        <ComboBoxItem Content="Selecciona un lote" IsEnabled="False"/>
+                        <ComboBox.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="6"/>
+                            </Style>
+                        </ComboBox.Resources>
+                    </ComboBox>
+                </StackPanel>
+            </Grid>
+
+            <!-- SEPARADOR -->
+            <Border Height="1" Background="#E0E0E0" Margin="0 15"/>
+
+            <!-- CLASIFICACIÓN DE HUEVOS -->
+            <TextBlock Text="🥚 Clasificación de Huevos"
+                       FontSize="16" FontWeight="SemiBold"
+                       Foreground="#0C7A2C"
+                       Margin="0 0 0 15"/>
+
+            <!-- GRID DE CATEGORÍAS (2 COLUMNAS) -->
+            <Grid Margin="0 0 0 20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Jumbo -->
+                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0 0 10 12">
+                    <TextBlock Text="Jumbo (&gt; 78 gr)" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <TextBox x:Name="txtJumbo" Style="{StaticResource RoundedTextBoxStyle}"/>
+                </StackPanel>
+
+                <!-- AAA -->
+                <StackPanel Grid.Row="0" Grid.Column="1" Margin="10 0 0 12">
+                    <TextBlock Text="AAA (67 - 77 gr)" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <TextBox x:Name="txtAAA" Style="{StaticResource RoundedTextBoxStyle}"/>
+                </StackPanel>
+
+                <!-- AA -->
+                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0 0 10 12">
+                    <TextBlock Text="AA (60 - 66 gr)" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <TextBox x:Name="txtAA" Style="{StaticResource RoundedTextBoxStyle}"/>
+                </StackPanel>
+
+                <!-- A -->
+                <StackPanel Grid.Row="1" Grid.Column="1" Margin="10 0 0 12">
+                    <TextBlock Text="A (53 - 59 gr)" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <TextBox x:Name="txtA" Style="{StaticResource RoundedTextBoxStyle}"/>
+                </StackPanel>
+
+                <!-- B -->
+                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0 0 10 0">
+                    <TextBlock Text="B (46 - 52 gr)" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <TextBox x:Name="txtB" Style="{StaticResource RoundedTextBoxStyle}"/>
+                </StackPanel>
+
+                <!-- C -->
+                <StackPanel Grid.Row="2" Grid.Column="1" Margin="10 0 0 0">
+                    <TextBlock Text="C (&lt; 46 gr)" FontWeight="SemiBold" Margin="0 0 0 5" Foreground="#555"/>
+                    <TextBox x:Name="txtC" Style="{StaticResource RoundedTextBoxStyle}"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- BOTONES REDONDEADOS (TUS CAMBIOS) -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0 10 0 0">
+                <Button Content="Registrar"
+                        Margin="8"
+                        Width="280"
+                        Background="#0C7A2C"
+                        Foreground="White"
+                        Style="{StaticResource RoundedButtonStyle}"
+                        Click="BtnRegistrar_Click"/>
+
+                <Button Content="Cancelar"
+                        Width="120"
+                        Background="red"
+                        Foreground="White"
+                        Style="{StaticResource RoundedButtonStyle}"
+                        Click="BtnCancelar_Click"/>
+            </StackPanel>
+
+        </StackPanel>
+    </Grid>
+</Window>

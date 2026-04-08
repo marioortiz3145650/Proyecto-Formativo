@@ -1,0 +1,357 @@
+<Window x:Class="login.MenuPrincipalWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Panel de Control - layingHens"
+        WindowStartupLocation="CenterScreen"
+        WindowState="Normal"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="#F5F6FA"
+        Width="1200" Height="800">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="240"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- PANEL LATERAL -->
+        <Border Background="#0C7A2C" Grid.Column="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid.Resources>
+                    <!-- ✅ Estilo para Botones Principales -->
+                    <Style x:Key="MainMenuButtonStyle" TargetType="Button">
+                        <Setter Property="Foreground" Value="White"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="FontSize" Value="17"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                        <Setter Property="Padding" Value="20 12"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="Margin" Value="0 2 0 0"/>
+                        <Setter Property="BorderThickness" Value="0"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}"
+                                            Padding="{TemplateBinding Padding}"
+                                            CornerRadius="6"
+                                            BorderThickness="0">
+                                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                        VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#1E8449"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#145A32"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+
+                    <!-- ✅ Estilo para Submódulos -->
+                    <Style x:Key="SubMenuButtonStyle" TargetType="Button">
+                        <Setter Property="Foreground" Value="#E8F5E9"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="FontSize" Value="15"/>
+                        <Setter Property="FontWeight" Value="Normal"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                        <Setter Property="Padding" Value="35 10"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="Margin" Value="0 1 0 0"/>
+                        <Setter Property="BorderThickness" Value="0"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}"
+                                            Padding="{TemplateBinding Padding}"
+                                            CornerRadius="4">
+                                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                        VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#1E8449"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#145A32"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Resources>
+
+                <!-- LOGO Y MENÚ -->
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="🐔 layingHens"
+                                   Foreground="White"
+                                   FontSize="30"
+                                   FontWeight="Bold"
+                                   Margin="0 30 0 30"
+                                   HorizontalAlignment="Center"/>
+
+                        <!-- Dashboard -->
+                        <Button x:Name="BtnDashboard" Content="🏠  Dashboard" Click="BtnDashboard_Click" 
+                                Style="{StaticResource MainMenuButtonStyle}" Tag="Dashboard" Margin="25 15" HorizontalAlignment="Left"/>
+
+                        <!-- Producción -->
+                        <Button x:Name="BtnProduccion" Content="📊  Producción" Click="BtnProduccion_Click" 
+                                Style="{StaticResource MainMenuButtonStyle}" Tag="Produccion" Margin="25 15" HorizontalAlignment="Left"/>
+
+                        <!-- ✅ Lotes (CON SUBMÓDULOS) - Flecha Path -->
+                        <Button x:Name="BtnLotes" Click="BtnLotes_Click" 
+                                Style="{StaticResource MainMenuButtonStyle}" Tag="Lotes" Margin="25 15" HorizontalAlignment="Left">
+                            <Button.Content>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🐣  Lotes" VerticalAlignment="Center"/>
+                                    <!-- ✅ Flecha Path que rota (mismo tamaño siempre) -->
+                                    <Path x:Name="ArrowLotes" 
+                                          Grid.Column="1"
+                                          Data="M0,0 L10,10 L20,0 Z" 
+                                          Fill="White" 
+                                          Width="12" 
+                                          Height="12" 
+                                          Margin="10,0,0,0"
+                                          VerticalAlignment="Center"
+                                          RenderTransformOrigin="0.5,0.5">
+                                        <Path.RenderTransform>
+                                            <RotateTransform x:Name="RotateLotes" Angle="0"/>
+                                        </Path.RenderTransform>
+                                    </Path>
+                                </Grid>
+                            </Button.Content>
+                        </Button>
+
+                        <StackPanel x:Name="PanelLotesSubmenu" Visibility="Collapsed">
+                            <Button x:Name="BtnLotesLista" Content="📋  Lista de Lotes" Click="BtnLotesLista_Click" 
+                                    Style="{StaticResource SubMenuButtonStyle}" Tag="LotesLista" Margin="24 0" HorizontalAlignment="Left"/>
+                            <Button x:Name="BtnMuertes" Content="💀  Muertes" Click="BtnMuertes_Click" 
+                                    Style="{StaticResource SubMenuButtonStyle}" Tag="Muertes" Margin="24 0" HorizontalAlignment="Left"/>
+                            <Button x:Name="BtnSalud" Content="💊  Tratamientos" Click="BtnSalud_Click" 
+                                    Style="{StaticResource SubMenuButtonStyle}" Tag="Salud" Margin="24 0" HorizontalAlignment="Left"/>
+                        </StackPanel>
+
+                        <!-- ✅ Alimento (CON SUBMÓDULO) - Flecha Path -->
+                        <Button x:Name="BtnAlimento" Click="BtnAlimento_Click" 
+                                Style="{StaticResource MainMenuButtonStyle}" Tag="Alimento" Margin="25 15" HorizontalAlignment="Left">
+                            <Button.Content>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="🍎  Alimento" VerticalAlignment="Center"/>
+                                    <!-- ✅ Flecha Path que rota (mismo tamaño siempre) -->
+                                    <Path x:Name="ArrowAlimento" 
+                                          Grid.Column="1"
+                                          Data="M0,0 L10,10 L20,0 Z" 
+                                          Fill="White" 
+                                          Width="12" 
+                                          Height="12" 
+                                          Margin="10,0,0,0"
+                                          VerticalAlignment="Center"
+                                          RenderTransformOrigin="0.5,0.5">
+                                        <Path.RenderTransform>
+                                            <RotateTransform x:Name="RotateAlimento" Angle="0"/>
+                                        </Path.RenderTransform>
+                                    </Path>
+                                </Grid>
+                            </Button.Content>
+                        </Button>
+
+                        <StackPanel x:Name="PanelAlimentoSubmenu" Visibility="Collapsed">
+                            <Button x:Name="BtnAlimentosLista" Content="📦  Alimentos" Click="BtnAlimentosLista_Click" 
+                                    Style="{StaticResource SubMenuButtonStyle}" Tag="AlimentosLista" Margin="24 0" HorizontalAlignment="Left"/>
+                            <Button x:Name="BtnInventario" Content="📊  Inventario" Click="BtnInventario_Click" 
+                                    Style="{StaticResource SubMenuButtonStyle}" Tag="Inventario" Margin="24 0" HorizontalAlignment="Left"/>
+                        </StackPanel>
+
+                        <!-- Usuarios -->
+                        <Button x:Name="BtnUsuarios" Content="👤  Usuarios" Click="BtnUsuarios_Click" 
+                                Style="{StaticResource MainMenuButtonStyle}" Tag="Usuarios" Margin="25 15" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Cerrar Sesión -->
+                <Button Grid.Row="2" 
+                        Content="🚪  Cerrar sesión" 
+                        Click="BtnCerrarSesion_Click"
+                        Style="{StaticResource MainMenuButtonStyle}"
+                        Margin="10 20 20 20"/>
+
+            </Grid>
+        </Border>
+
+        <!-- ✅ CONTENIDO PRINCIPAL -->
+        <Grid Grid.Column="1" Background="White">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- ✅ HEADER CON BOTONES DE VENTANA (Grid.Row="0") -->
+            <Border Grid.Row="0" Background="#ECF0F1" Padding="12" MouseDown="TitleBar_MouseDown">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Título -->
+                    <TextBlock x:Name="TitleHeader"
+                               Grid.Column="0"
+                               Text="Panel de Control"
+                               FontSize="24"
+                               FontWeight="Bold"
+                               Foreground="#2C3E50"
+                               VerticalAlignment="Center"/>
+
+                    <!-- Botones de ventana -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+
+                        <!-- ✅ Minimizar -->
+                        <Button x:Name="BtnMinimizar" 
+            Width="40" Height="30"
+            BorderThickness="0"
+            Foreground="#2C3E50"
+            FontSize="18"
+            Content="−"
+            Cursor="Hand"
+            Click="BtnMinimizar_Click">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <!-- ✅ Background controlado por el Style -->
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="4">
+                                                    <ContentPresenter HorizontalAlignment="Center" 
+                                                VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <!-- ✅ Hover sutil gris claro -->
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#D5DBDB"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <!-- ✅ Maximizar/Restaurar -->
+                        <Button x:Name="BtnMaximizar" 
+            Width="40" Height="30"
+            BorderThickness="0"
+            Foreground="#2C3E50"
+            FontSize="14"
+            Content="❐"
+            Cursor="Hand"
+            Click="BtnMaximizar_Click"
+            Margin="5,0,0,0">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="4">
+                                                    <ContentPresenter HorizontalAlignment="Center" 
+                                                VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <!-- ✅ Hover sutil gris claro -->
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#D5DBDB"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <!-- ✅ Cerrar -->
+                        <Button x:Name="BtnCerrar" 
+            Width="40" Height="30"
+            BorderThickness="0"
+            Foreground="White"
+            FontSize="14"
+            Content="✕"
+            Cursor="Hand"
+            Click="BtnCerrar_Click"
+            Margin="5,0,0,0">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Background" Value="Salmon"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="4">
+                                                    <ContentPresenter HorizontalAlignment="Center" 
+                                                VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <!-- ✅ Hover rojo intenso para cerrar -->
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#C0392B"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- BannerSoloLectura (Grid.Row="1") -->
+            <Border x:Name="BannerSoloLectura" 
+                    Grid.Row="1" 
+                    Background="#FFF3E0" 
+                    BorderBrush="#FFA726" 
+                    BorderThickness="1"
+                    Padding="15,10"
+                    Margin="20,10,20,0"
+                    CornerRadius="6"
+                    Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="👁️" FontSize="18" Margin="0,0,10,0"/>
+                    <TextBlock Text="MODO SOLO LECTURA - Puedes ver todos los módulos pero no puedes realizar cambios" 
+                               FontWeight="SemiBold"
+                               Foreground="#E65100"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ContentArea (Grid.Row="2") -->
+            <Grid Grid.Row="2" Background="White" x:Name="ContentArea"/>
+        </Grid>
+
+    </Grid>
+</Window>

@@ -1,0 +1,205 @@
+﻿<Window x:Class="login.RegistrarConsumoDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Registrar Consumo Diario"
+        Width="450"
+        Height="480"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize">
+
+    <Border Background="White" CornerRadius="10" Margin="10">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" Direction="270" ShadowDepth="2" BlurRadius="8" Opacity="0.25"/>
+        </Border.Effect>
+
+        <Grid Margin="20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header con botón X -->
+            <Grid Margin="0,0,0,20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="4"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Rectangle Fill="#0C7A2C" RadiusX="2" RadiusY="2"/>
+                <TextBlock Grid.Column="1" Text="Registrar Consumo Diario" 
+                           FontSize="16" FontWeight="Bold" 
+                           Foreground="#222222" 
+                           VerticalAlignment="Center" 
+                           Margin="12,0,0,0"/>
+
+                <Button Grid.Column="2" Content="✕" 
+                        Width="28" Height="28"
+                        Background="Transparent"
+                        Foreground="#666666"
+                        BorderThickness="0"
+                        FontSize="14"
+                        Cursor="Hand"
+                        Click="BtnCancelar_Click"/>
+            </Grid>
+
+            <!-- Formulario -->
+            <StackPanel Grid.Row="1" VerticalAlignment="Top">
+
+                <!-- Campo Fecha -->
+                <TextBlock Text="Fecha" 
+                           FontSize="12" FontWeight="SemiBold" 
+                           Foreground="#333" Margin="0,0,0,6"/>
+                <DatePicker x:Name="dpFecha"
+                            Height="40"
+                            FontSize="13"
+                            BorderBrush="#CCCCCC"
+                            Padding="8"
+                            BorderThickness="1"
+                            Background="#F8F9FA"
+                            SelectedDateFormat="Short"
+                            Margin="0,0,0,20">
+                    <DatePicker.Resources>
+                        <Style TargetType="Border">
+                            <Setter Property="CornerRadius" Value="6"/>
+                        </Style>
+                        <Style TargetType="DatePickerTextBox">
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                        </Style>
+                    </DatePicker.Resources>
+                </DatePicker>
+
+                <!-- Campo Lote -->
+                <TextBlock Text="Lote" 
+                           FontSize="12" FontWeight="SemiBold" 
+                           Foreground="#333" Margin="0,0,0,6"/>
+                <ComboBox x:Name="cbLote"
+                          Height="40"
+                          FontSize="13"
+                          BorderBrush="#CCCCCC"
+                          BorderThickness="1"
+                          Background="#F8F9FA"
+                          Padding="10,8"
+                          Margin="0,0,0,20">
+                    <ComboBox.Resources>
+                        <Style TargetType="Border">
+                            <Setter Property="CornerRadius" Value="6"/>
+                        </Style>
+                    </ComboBox.Resources>
+                </ComboBox>
+
+                <!-- Campo Tipo de Alimento -->
+                <TextBlock Text="Tipo de Alimento" 
+                           FontSize="12" FontWeight="SemiBold" 
+                           Foreground="#333" Margin="0,0,0,6"/>
+                <ComboBox x:Name="cbAlimento"
+                          Height="40"
+                          FontSize="13"
+                          BorderBrush="#CCCCCC"
+                          BorderThickness="1"
+                          Background="#F8F9FA"
+                          Padding="10,8"
+                          Margin="0,0,0,20">
+                    <ComboBox.Resources>
+                        <Style TargetType="Border">
+                            <Setter Property="CornerRadius" Value="6"/>
+                        </Style>
+                    </ComboBox.Resources>
+                </ComboBox>
+
+                <!-- Campo Cantidad -->
+                <TextBlock Text="Cantidad (Kg)" 
+                           FontSize="12" FontWeight="SemiBold" 
+                           Foreground="#333" Margin="0,0,0,6"/>
+                <TextBox x:Name="txtCantidad" 
+                         Height="40"
+                         Padding="12,10"
+                         FontSize="13"
+                         BorderBrush="#CCCCCC"
+                         BorderThickness="1"
+                         Background="#F8F9FA"
+                         Margin="0,0,0,25">
+                    <TextBox.Resources>
+                        <Style TargetType="Border">
+                            <Setter Property="CornerRadius" Value="6"/>
+                        </Style>
+                    </TextBox.Resources>
+                </TextBox>
+            </StackPanel>
+
+            <!-- Botones -->
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,15,0,0">
+                <Button Content="Registrar" 
+                        Width="240" 
+                        Height="44"
+                        Margin="0,0,12,0"
+                        Background="#0C7A2C" 
+                        Foreground="White"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Click="BtnRegistrar_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" 
+                                                CornerRadius="8">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#0A6324"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+
+                <Button Content="Cancelar" 
+                        Width="120" 
+                        Height="44"
+                        Background="red" 
+                        Foreground="White"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        BorderThickness="1"
+                        BorderBrush="#CCCCCC"
+                        Cursor="Hand"
+                        Click="BtnCancelar_Click">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" 
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="8">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#F5F5F5"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

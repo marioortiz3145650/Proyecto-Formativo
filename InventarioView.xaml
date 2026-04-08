@@ -1,0 +1,421 @@
+﻿<UserControl x:Class="login.InventarioView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:login"
+             Background="#F9FAFB">
+
+    <UserControl.Resources>
+        <!-- Converter para verificar si hay item seleccionado -->
+        <local:NullToBoolConverter x:Key="NullToBoolConverter"/>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- TARJETAS PRINCIPALES (KPIs) - Grid.Row="1" -->
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0 0 0 30">
+                <!-- Gallinas -->
+                <Border CornerRadius="12" Padding="20" Margin="10" Background="White" 
+                        BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="220">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#0C7A2C" Direction="270" ShadowDepth="2" 
+                                         BlurRadius="8" Opacity="0.15"/>
+                    </Border.Effect>
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="🐔 Total Gallinas" Foreground="#666" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="txtTotalGallinas" FontSize="32" FontWeight="Bold" Foreground="#0C7A2C" Margin="0 8 0 0" Visibility="Visible"/>
+                        <TextBlock x:Name="txtSinGallinas" Text="—" FontSize="32" FontWeight="Bold" Foreground="#CCC" Margin="0 8 0 0" Visibility="Collapsed"/>
+                        <TextBlock Text="En producción activa" Foreground="#999" FontSize="12" Margin="0 4 0 0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Huevos -->
+                <Border CornerRadius="12" Padding="20" Margin="10" Background="White" 
+                        BorderBrush="#F59E0B" BorderThickness="1" MinWidth="220">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#F59E0B" Direction="270" ShadowDepth="2" 
+                                         BlurRadius="8" Opacity="0.15"/>
+                    </Border.Effect>
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="🥚 Total Huevos" Foreground="#666" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="txtTotalHuevos" FontSize="32" FontWeight="Bold" Foreground="#F59E0B" Margin="0 8 0 0" Visibility="Visible"/>
+                        <TextBlock x:Name="txtSinHuevos" Text="—" FontSize="32" FontWeight="Bold" Foreground="#CCC" Margin="0 8 0 0" Visibility="Collapsed"/>
+                        <TextBlock Text="Producción histórica" Foreground="#999" FontSize="12" Margin="0 4 0 0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Alimento -->
+                <Border CornerRadius="12" Padding="20" Margin="10" Background="White" 
+                        BorderBrush="#3B82F6" BorderThickness="1" MinWidth="220">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#3B82F6" Direction="270" ShadowDepth="2" 
+                                         BlurRadius="8" Opacity="0.15"/>
+                    </Border.Effect>
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="🌽 Alimento Stock" Foreground="#666" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="txtAlimentoDisponible" FontSize="32" FontWeight="Bold" Foreground="#3B82F6" Margin="0 8 0 0" Visibility="Visible"/>
+                        <TextBlock x:Name="txtSinAlimentoStock" Text="—" FontSize="32" FontWeight="Bold" Foreground="#CCC" Margin="0 8 0 0" Visibility="Collapsed"/>
+                        <TextBlock Text="Disponible en bodega" Foreground="#999" FontSize="12" Margin="0 4 0 0"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- SECCIÓN DE REPORTES - Grid.Row="2" -->
+            <Border Grid.Row="2" Background="White" CornerRadius="16" Padding="25" Margin="20,0,20,20"
+                    BorderBrush="#E5E7EB" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" Direction="270" ShadowDepth="2" 
+                                     BlurRadius="12" Opacity="0.08"/>
+                </Border.Effect>
+
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- HEADER -->
+                    <Grid Grid.Row="0" Margin="0,0,0,20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="📊" FontSize="28" Margin="0,0,12,0"/>
+                            <StackPanel>
+                                <TextBlock Text="Reportes de Inventario" FontSize="22" FontWeight="Bold" Foreground="#0C7A2C"/>
+                                <TextBlock Text="Genera y exporta reportes personalizados" FontSize="12" Foreground="#999" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="📅" FontSize="16" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <DatePicker x:Name="dpFechaDesde" Width="160" Margin="0,0,8,0"
+                                        VerticalAlignment="Center" FontSize="13"
+                                        SelectedDateChanged="DatePicker_SelectedDateChanged"/>
+                            <TextBlock Text="hasta" VerticalAlignment="Center" Margin="5,0,8,0" Foreground="#666" FontSize="13"/>
+                            <DatePicker x:Name="dpFechaHasta" Width="160" Margin="0,0,0,0"
+                                        VerticalAlignment="Center" FontSize="13"
+                                        SelectedDateChanged="DatePicker_SelectedDateChanged"/>
+                            <Border Width="15"/>
+
+                            <Button x:Name="BtnExportarPDF" Width="110" Height="40" Margin="0,0,5,0"
+                                    Background="#DC3545" Foreground="White" BorderThickness="0" Cursor="Hand"
+                                    Click="BtnExportarPDF_Click">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="12,8">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                <TextBlock Text="📄" FontSize="18" Margin="0,0,6,0"/>
+                                                <TextBlock Text="PDF" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+
+                            <Button x:Name="BtnExportarExcel" Width="110" Height="40" Margin="5,0,0,0"
+                                    Background="#28A745" Foreground="White" BorderThickness="0" Cursor="Hand"
+                                    Click="BtnExportarExcel_Click">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="12,8">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                <TextBlock Text="📊" FontSize="18" Margin="0,0,6,0"/>
+                                                <TextBlock Text="Excel" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- BOTONES DE REPORTES RÁPIDOS -->
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,20">
+                        <Button x:Name="BtnReporteLotes" Width="160" Height="45" Margin="0,0,10,0"
+                                Background="#E3F2FD" Foreground="#1565C0" BorderBrush="#90CAF9" BorderThickness="2"
+                                Cursor="Hand" Click="BtnReporteLotes_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="12,8">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="🐣" FontSize="20" Margin="0,0,8,0"/>
+                                            <TextBlock Text="Lotes Activos" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <Button x:Name="BtnReporteAlimento" Width="200" Height="45" Margin="0,0,10,0"
+                                Background="#FFF3E0" Foreground="#EF6C00" BorderBrush="#FFCC80" BorderThickness="2"
+                                Cursor="Hand" Click="BtnReporteAlimento_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="12,8">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="🌽" FontSize="20" Margin="0,0,8,0"/>
+                                            <TextBlock Text="Consumo de Alimento" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <Button x:Name="BtnReporteProduccion" Width="200" Height="45" Margin="0,0,10,0"
+                                Background="#E8F5E9" Foreground="#2E7D32" BorderBrush="#A5D6A7" BorderThickness="2"
+                                Cursor="Hand" Click="BtnReporteProduccion_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="12,8">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="🥚" FontSize="20" Margin="0,0,8,0"/>
+                                            <TextBlock Text="Producción por Lote" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <Button x:Name="BtnReporteMortalidad" Width="150" Height="45"
+                                Background="#FFEBEE" Foreground="#C62828" BorderBrush="#FFCDD2" BorderThickness="2"
+                                Cursor="Hand" Click="BtnReporteMortalidad_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="12,8">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <TextBlock Text="💀" FontSize="20" Margin="0,0,8,0"/>
+                                            <TextBlock Text="Mortalidad" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- ÁREA DE VISTA PREVIA CON SCROLL (5 filas máx) -->
+                    <Border Grid.Row="2" Background="#FAFAFA" CornerRadius="12" Padding="20"
+                            BorderBrush="#E0E0E0" BorderThickness="1">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*" MaxHeight="250"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Título -->
+                            <TextBlock Grid.Row="0" x:Name="txtTituloReporte" 
+                                       Text="Selecciona un reporte para ver la vista previa" 
+                                       FontSize="15" FontWeight="SemiBold" Foreground="#0C7A2C"
+                                       Margin="0,0,0,15"/>
+
+                            <!-- DataGrid con Scroll (máximo 5 filas visibles) -->
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Auto" CanContentScroll="True">
+                                <DataGrid x:Name="dgVistaPrevia"
+                                          AutoGenerateColumns="True"
+                                          CanUserAddRows="False"
+                                          IsReadOnly="True"
+                                          Background="White"
+                                          BorderThickness="0"
+                                          RowHeight="45"
+                                          HeadersVisibility="Column"
+                                          ColumnHeaderHeight="42"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#E5E7EB"
+                                          AlternatingRowBackground="#F9FAFB"
+                                          AlternationCount="2"
+                                          SelectionChanged="dgVistaPrevia_SelectionChanged">
+
+                                    <DataGrid.ColumnHeaderStyle>
+                                        <Style TargetType="DataGridColumnHeader">
+                                            <Setter Property="Background" Value="#0C7A2C"/>
+                                            <Setter Property="Foreground" Value="White"/>
+                                            <Setter Property="FontWeight" Value="Bold"/>
+                                            <Setter Property="FontSize" Value="13"/>
+                                            <Setter Property="Padding" Value="12,8"/>
+                                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                            <Setter Property="BorderThickness" Value="0,0,1,2"/>
+                                            <Setter Property="BorderBrush" Value="#0A6324"/>
+                                        </Style>
+                                    </DataGrid.ColumnHeaderStyle>
+
+                                    <DataGrid.CellStyle>
+                                        <Style TargetType="DataGridCell">
+                                            <Setter Property="Padding" Value="12,6"/>
+                                            <Setter Property="BorderThickness" Value="0"/>
+                                            <Setter Property="FontSize" Value="13"/>
+                                            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                            <Style.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter Property="Background" Value="#EAF9F0"/>
+                                                    <Setter Property="Foreground" Value="#0C7A2C"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </DataGrid.CellStyle>
+                                </DataGrid>
+                            </ScrollViewer>
+
+                            <!-- Botones de exportación de fila seleccionada -->
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
+                                <TextBlock Text="💡 Selecciona una fila para exportar" 
+                                           Foreground="#999" FontSize="12" VerticalAlignment="Center" Height="30" Margin="0,0,15,0"/>
+
+                                <Button Content="📄 Exportar PDF" Width="130" Margin="5,0"
+                                        Background="#DC3545" Foreground="White" BorderThickness="0"
+                                        Cursor="Hand" Click="BtnExportarFilaPDF_Click"
+                                        x:Name="BtnExportarFilaPDF" IsEnabled="False">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}" CornerRadius="6">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
+                                <Button Content="📊 Exportar Excel" Width="140" Margin="5,0"
+                                        Background="#28A745" Foreground="White" BorderThickness="0"
+                                        Cursor="Hand" Click="BtnExportarFilaExcel_Click"
+                                        x:Name="BtnExportarFilaExcel" IsEnabled="False">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}" CornerRadius="6">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- Mensaje sin datos -->
+                            <TextBlock x:Name="txtSinDatosReporte" Grid.Row="1"
+                                       Text="📭 No hay datos para mostrar con los filtros seleccionados"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="#999" FontSize="14" FontStyle="Italic"
+                                       Visibility="Collapsed"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- DETALLES - Grid.Row="3" -->
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Lista de Lotes -->
+                <Border Grid.Column="0" Margin="10" Padding="20" Background="White"
+                        BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" Direction="270" ShadowDepth="1" 
+                                         BlurRadius="8" Opacity="0.05"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <TextBlock Text="Lotes Activos" FontSize="18" FontWeight="Bold" 
+                                   Foreground="#0C7A2C" Margin="0 0 0 15"/>
+                        <TextBlock x:Name="txtSinLotes" Text="No hay lotes activos" Foreground="Gray" 
+                                   FontStyle="Italic" Visibility="Collapsed" Margin="0 20 0 0" TextAlignment="Center"/>
+                        <ItemsControl x:Name="lstLotes">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="#E5E7EB" BorderThickness="0 0 0 1" Padding="0 10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{Binding Galpon, Mode=OneWay}" FontWeight="Bold" FontSize="15"/>
+                                                <TextBlock Text="{Binding Raza, Mode=OneWay}" Foreground="#666" FontSize="13"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                                <TextBlock Text="{Binding TotalGallinas, Mode=OneWay}" FontWeight="Bold" Foreground="#0C7A2C"/>
+                                                <TextBlock Text="aves" FontSize="11" Foreground="#999"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button x:Name="BtnExportarTodosLotes" Content="📊 Exportar Todos los Lotes" Margin="0,15,0,0" Padding="22,8"
+                                Background="#0C7A2C" Foreground="White" BorderThickness="0" Cursor="Hand" Height="30"
+                                Click="BtnExportarTodosLotes_Click" HorizontalAlignment="Center">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" CornerRadius="8">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- Lista de Alimentos -->
+                <Border Grid.Column="1" Margin="10" Padding="20" Background="White"
+                        BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="12">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" Direction="270" ShadowDepth="1" 
+                                         BlurRadius="8" Opacity="0.05"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <TextBlock Text="Inventario Insumos" FontSize="18" FontWeight="Bold" 
+                                   Foreground="#0C7A2C" Margin="0 0 0 15"/>
+                        <TextBlock x:Name="txtSinAlimentos" Text="No hay alimentos en stock" Foreground="Gray" 
+                                   FontStyle="Italic" Visibility="Collapsed" Margin="0 20 0 0" TextAlignment="Center"/>
+                        <ItemsControl x:Name="lstAlimentos">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="#E5E7EB" BorderThickness="0 0 0 1" Padding="0 10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding Nombre, Mode=OneWay}" 
+                                                       VerticalAlignment="Center" FontSize="14"/>
+                                            <TextBlock Grid.Column="1" FontWeight="Bold" Foreground="#3B82F6" VerticalAlignment="Center">
+                                                <Run Text="{Binding CantidadKg, StringFormat={}{0:0.00}, Mode=OneWay}"/>
+                                                <Run Text="kg" FontSize="12" Foreground="#666"/>
+                                            </TextBlock>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button x:Name="BtnExportarTodosAlimentos" Content="📊 Exportar Inventario" Margin="0,15,0,0" Padding="12,8"
+                                Background="#0C7A2C" Foreground="White" BorderThickness="0" Cursor="Hand" Height="30"
+                                Click="BtnExportarTodosAlimentos_Click" HorizontalAlignment="Center">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" CornerRadius="8">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

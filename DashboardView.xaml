@@ -1,0 +1,154 @@
+﻿<UserControl x:Class="login.DashboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:oxy="clr-namespace:OxyPlot.Wpf;assembly=OxyPlot.Wpf"
+             Background="White">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="20">
+
+            <Border Height="20" Background="Transparent"/>
+
+            <!-- ============================================ -->
+            <!-- FILA 1: TARJETAS PRINCIPALES (COLORES PASTEL) -->
+            <!-- ============================================ -->
+            <WrapPanel HorizontalAlignment="Center">
+
+                <!-- Gallinas Activas - Azul Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275" MinHeight="120"
+                        BorderBrush="#64B5F6" Background="#E3F2FD" BorderThickness="1"
+                        CornerRadius="12" >
+                    <StackPanel>
+                        <TextBlock Text="🐔 Gallinas Activas" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtGallinas" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Huevos Totales - Amarillo Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275"
+                        BorderBrush="#FFE082" Background="#FFF8E1" BorderThickness="1"
+                        CornerRadius="12">
+                    <StackPanel>
+                        <TextBlock Text="🥚 Huevos Totales" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtHuevos" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Consumo Total - Verde Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275"
+                        BorderBrush="#81C784" Background="#E8F5E9" BorderThickness="1"
+                        CornerRadius="12">
+                    <StackPanel>
+                        <TextBlock Text="🌽 Consumo Total (Kg)" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtConsumo" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Muertes - Rojo Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275"
+                        BorderBrush="#E57373" Background="#FFEBEE" BorderThickness="1"
+                        CornerRadius="12">
+                    <StackPanel>
+                        <TextBlock Text="💀 Muertes Totales" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtMuertes" FontSize="24" HorizontalAlignment="Center" FontWeight="Bold"/>
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+
+            <!-- ============================================ -->
+            <!-- GRÁFICAS -->
+            <!-- ============================================ -->
+            <Grid Margin="0,30,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" 
+                        BorderBrush="#E0E0E0" BorderThickness="1" 
+                        CornerRadius="12" Padding="15" Margin="5">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="220"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="📈 Producción Últimos 7 Días" 
+                                   Foreground="#0C7A2C" FontSize="16" Margin="0,0,0,15"/>
+
+                        <oxy:PlotView x:Name="ChartProduccion" 
+                                      Grid.Row="1"
+                                      Background="Transparent"
+                                      Controller="{x:Null}"/>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="1" 
+                        BorderBrush="#E0E0E0" BorderThickness="1" 
+                        CornerRadius="12" Padding="15" Margin="5">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="220"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="🥧 Distribución por Tipo" 
+                                   Foreground="#0C7A2C" FontSize="16" Margin="0,0,0,15"/>
+
+                        <oxy:PlotView x:Name="ChartDistribucion" 
+                                      Grid.Row="1"
+                                      Background="Transparent"
+                                      Controller="{x:Null}"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ============================================ -->
+            <!-- FILA 2: TARJETAS SECUNDARIAS (COLORES PASTEL) -->
+            <!-- ============================================ -->
+            <WrapPanel HorizontalAlignment="Center" Margin="0,30,0,0">
+
+                <!-- Lotes Activos - Morado Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275" MinHeight="120"
+                        BorderBrush="#BA68C8" Background="#F3E5F5" BorderThickness="1"
+                        CornerRadius="12">
+                    <StackPanel>
+                        <TextBlock Text="🏠 Lotes Activos" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtLotesActivos" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Tasa de Mortalidad - Rojo Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275"
+                        BorderBrush="#E57373" Background="#FFEBEE" BorderThickness="1"
+                        CornerRadius="12">
+                    <StackPanel>
+                        <TextBlock Text="💀 Tasa de Mortalidad" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtTasaMortalidad" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Producción Hoy - Verde Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275"
+                        BorderBrush="#81C784" Background="#E8F5E9" BorderThickness="1"
+                        CornerRadius="12">
+                    <StackPanel>
+                        <TextBlock Text="🥚 Producción Hoy" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtProduccionHoy" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Alimento Disponible - Naranja Pastel -->
+                <Border Margin="8" Padding="15" MinWidth="275"
+                        BorderBrush="#FFB74D" Background="#FFF3E0" BorderThickness="1"
+                        CornerRadius="12">
+                    <StackPanel>
+                        <TextBlock Text="🌽 Alimento Disponible" HorizontalAlignment="Center" Padding="12"/>
+                        <TextBlock x:Name="txtAlimentoDisponible" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
