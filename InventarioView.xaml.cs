@@ -35,13 +35,7 @@ namespace login
                 txtTotalHuevos.Text = huevos.ToString("N0");
                 txtAlimentoDisponible.Text = alimento.ToString("0.00") + " kg";
 
-                var lotes = service.ObtenerLotesActivos();
-                if (!lotes.Any()) { txtSinLotes.Visibility = Visibility.Visible; lstLotes.Visibility = Visibility.Collapsed; }
-                else { txtSinLotes.Visibility = Visibility.Collapsed; lstLotes.Visibility = Visibility.Visible; lstLotes.ItemsSource = lotes; }
-
-                var alimentos = service.ObtenerAlimentos();
-                if (!alimentos.Any()) { txtSinAlimentos.Visibility = Visibility.Visible; lstAlimentos.Visibility = Visibility.Collapsed; }
-                else { txtSinAlimentos.Visibility = Visibility.Collapsed; lstAlimentos.Visibility = Visibility.Visible; lstAlimentos.ItemsSource = alimentos; }
+                
             }
             catch (Exception ex)
             {
@@ -617,12 +611,7 @@ namespace login
             if (BtnExportarFilaExcel != null)
                 BtnExportarFilaExcel.Visibility = Visibility.Collapsed;
 
-            // Ocultar botones de exportar todos
-            if (BtnExportarTodosLotes != null)
-                BtnExportarTodosLotes.Visibility = Visibility.Collapsed;
-
-            if (BtnExportarTodosAlimentos != null)
-                BtnExportarTodosAlimentos.Visibility = Visibility.Collapsed;
+            
 
             // Ocultar botones de exportación general
             if (BtnExportarPDF != null)

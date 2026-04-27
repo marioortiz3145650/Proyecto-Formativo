@@ -1,261 +1,167 @@
 ﻿using OpenCvSharp;
+using OpenCvSharp.WpfExtensions;
 using System;
-using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Imaging;
-using Point = OpenCvSharp.Point;
-using Rect = OpenCvSharp.Rect;  // ✅ Evita ambigüedad
+using Tesseract;
+using System.Globalization;
+
+// Aliases para resolver ambigüedades
+using Rect = OpenCvSharp.Rect;
 using Size = OpenCvSharp.Size;
-using Tesseract;  // ✅ Agregar al inicio del archivo
+using Point = OpenCvSharp.Point;
 
 namespace login
 {
     public partial class ClasificarIAWindow : System.Windows.Window
     {
         private VideoCapture _capture;
-        private Thread _cameraThread;
+        private Task _cameraTask;
+        private CancellationTokenSource _cts;
         private bool _isRunning;
 
-        // ✅ Contadores TOTALES acumulados
-        private int _totalJumbo = 0;
-        private int _totalAAA = 0;
-        private int _totalAA = 0;
-        private int _totalA = 0;
-        private int _totalB = 0;
-        private int _totalC = 0;
+        // 🔹 ROI PARA PESO (Báscula - Inferior)
+        private const int ROI_PESO_WIDTH = 140;
+        private const int ROI_PESO_HEIGHT = 65;
+        private const int ROI_PESO_MARGEN_INFERIOR = 100;
 
-        private List<EggInfo> _huevosDetectadosAhora = new List<EggInfo>();
-        private List<string> _historialDetecciones = new List<string>();
-        private List<LoteModel> _lotesDisponibles = new List<LoteModel>();
-        private Dictionary<string, string> _lotesTextoAId = new Dictionary<string, string>();
+        // 🔹 ROI PARA VOLUMEN (Huevo - Superior)
+        private const int ROI_VOLUMEN_WIDTH = 300;
+        private const int ROI_VOLUMEN_HEIGHT = 200;
+        private const int ROI_VOLUMEN_MARGEN_SUPERIOR = 100;
 
-        // ✅ Peso leído de la báscula
-        private double _pesoBasculaGramos = 0.0;
+        // 🔹 CALIBRACIÓN PARA CÁLCULO DE VOLUMEN
+        private const int MIN_EGG_AREA = 3000;      // 🔹 REDUCIDO para detectar mejor
+        private const int MAX_EGG_AREA = 150000;    // 🔹 AUMENTADO para flexibilidad
+        private const double PIXELS_PER_CM = 26.5;
+        private const double FACTOR_FORMA_HUEVO = 0.48;
 
-        private class EggInfo
-        {
-            public string Categoria { get; set; }
-            public double Peso { get; set; }
-        }
+        // 🔹 ESTADO DE BLOQUEO DEL VOLUMEN
+        private bool _volumenBloqueado = false;
+        private double _pesoReferenciaBloqueo = 0.0;
+        private const double UMBRAL_BLOQUEO = 1.0;
+        private const double UMBRAL_DESBLOQUEO = 2.0;
+
+        // Contadores
+        private int _countJumbo = 0, _countAAA = 0, _countAA = 0, _countA = 0, _countB = 0, _countC = 0;
+
+        // Lógica de Peso
+        private double _ultimoPesoConfirmadoUI = 0.0;
+        private int _lecturasEstables = 0;
+
+        // 🔹 Lógica de Volumen
+        private double _volumenActual = 0.0;
+        private int _framesSinDetectar = 0;  // 🔹 Contador para fallback
 
         public ClasificarIAWindow()
         {
             InitializeComponent();
-
-            LoteService.RecargarLotesDesdeBD();
-
-            // ✅ Ejecutar en el hilo de la UI
-            Dispatcher.Invoke(() =>
-            {
-                DetectarCameras();
-                CargarLotes();
-            });
-
-            ActualizarEstadoBotones(false);
-            ActualizarContadoresUI();
+            CargarConfiguracionInicial();
         }
 
-        // ✅ Cargar lotes
-        private void CargarLotes()
+        private void CargarConfiguracionInicial()
         {
-            cmbLotes.Items.Clear();
-            _lotesDisponibles.Clear();
-            _lotesTextoAId.Clear();
-
-            // ✅ Verificar que haya lotes
-            if (LoteService.Lotes == null || !LoteService.Lotes.Any())
+            try
             {
-                cmbLotes.Items.Add("⚠️ No hay lotes registrados");
-                cmbLotes.SelectedIndex = 0;
-                cmbLotes.IsEnabled = false;
-                txtLoteInfo.Text = "⚠️ No hay lotes activos en el sistema.";
-
-                MessageBox.Show(
-                    "No hay lotes activos disponibles.\n\n" +
-                    "Primero debes registrar al menos un lote en el sistema.",
-                    "Sin Lotes",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                return;
-            }
-
-            // ✅ Cargar solo lotes activos
-            var lotesActivos = LoteService.Lotes.Where(l => l.Activo).ToList();
-            if (!lotesActivos.Any())
-            {
-                cmbLotes.Items.Add("⚠️ No hay lotes activos");
-                cmbLotes.SelectedIndex = 0;
-                cmbLotes.IsEnabled = false;
-                txtLoteInfo.Text = "⚠️ No hay lotes activos disponibles.";
-
-                MessageBox.Show(
-                    "No hay lotes activos.\n\n" +
-                    "Activa al menos un lote desde el módulo de Lotes.",
-                    "Sin Lotes Activos",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-
-                return;
-            }
-
-            foreach (var lote in lotesActivos)
-            {
-                _lotesDisponibles.Add(lote);
-                string textoMostrar = $"{lote.Id} - {lote.Galpon}";
-                cmbLotes.Items.Add(textoMostrar);
-                _lotesTextoAId[textoMostrar] = lote.Id.ToString();
-            }
-            if (cmbLotes.Items.Count > 0)
-            {
-                cmbLotes.SelectedIndex = 0;
-                cmbLotes.IsEnabled = true;
-
-                if (cmbLotes.SelectedItem is string selectedItem)
+                for (int i = 0; i < 3; i++)
                 {
-                    txtLoteInfo.Text = $"✅ Lote seleccionado: {selectedItem}";
-                }
-            }
-            else
-            {
-                cmbLotes.Items.Add("No hay lotes disponibles");
-                cmbLotes.SelectedIndex = 0;
-                cmbLotes.IsEnabled = false;
-                txtLoteInfo.Text = "⚠️ No hay lotes activos.";
-            }
-        }
-
-        private string ObtenerIdLoteSeleccionado()
-        {
-            if (cmbLotes.SelectedItem is string selectedItem)
-            {
-                if (_lotesTextoAId.TryGetValue(selectedItem, out string idLote))
-                {
-                    return idLote;
-                }
-            }
-            return "Sin lote";
-        }
-
-        private void DetectarCameras()
-        {
-            cmbCameras.Items.Clear();
-
-            // ✅ Probar índices 0-5 (suficiente para la mayoría de sistemas)
-            for (int i = 0; i <= 5; i++)
-            {
-                try
-                {
-                    using (var testCapture = new VideoCapture(i))
+                    using (var test = new VideoCapture(i))
                     {
-                        if (testCapture.IsOpened())
+                        if (test.IsOpened())
                         {
-                            // ✅ Agregar al ComboBox
-                            cmbCameras.Items.Add(new
-                            {
-                                Index = i,
-                                Name = $"Cámara {i} (Índice: {i})"
-                            });
-
-                            testCapture.Release();
+                            cmbCameras.Items.Add(new { Index = i, Name = $"Cámara {i}" });
+                            test.Release();
                         }
                     }
                 }
-                catch (Exception ex)
+                if (cmbCameras.Items.Count > 0) cmbCameras.SelectedIndex = 0;
+                CargarLotesActivosEnComboBox();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"❌ Error: {ex.Message}");
+                cmbLotes.Items.Add(new ComboBoxItem { Content = "Lote 001 - Galpón Norte", Tag = 1 });
+                cmbLotes.SelectedIndex = 0;
+            }
+        }
+
+        private void CargarLotesActivosEnComboBox()
+        {
+            try
+            {
+                cmbLotes.Items.Clear();
+                LoteService.CargarLotes();
+
+                foreach (var lote in LoteService.Lotes)
                 {
-                    System.Diagnostics.Debug.WriteLine($"Cámara {i} no disponible: {ex.Message}");
-                    continue;
+                    cmbLotes.Items.Add(new ComboBoxItem
+                    {
+                        Content = $"{lote.Id:D3} - {lote.Galpon}",
+                        Tag = lote.Id
+                    });
+                }
+
+                if (cmbLotes.Items.Count > 0) cmbLotes.SelectedIndex = 0;
+                else cmbLotes.Items.Add(new ComboBoxItem { Content = "⚠️ Sin lotes", Tag = -1 });
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"❌ Error lotes: {ex.Message}");
+                cmbLotes.Items.Add(new ComboBoxItem { Content = "❌ Error BD", Tag = -1 });
+                cmbLotes.SelectedIndex = 0;
+            }
+        }
+
+        public void RefrescarLotes()
+        {
+            int idActual = -1;
+            if (cmbLotes.SelectedItem is ComboBoxItem item) idActual = item.Tag is int id ? id : -1;
+            CargarLotesActivosEnComboBox();
+            if (idActual > 0)
+            {
+                for (int i = 0; i < cmbLotes.Items.Count; i++)
+                {
+                    if (cmbLotes.Items[i] is ComboBoxItem it && it.Tag is int id && id == idActual)
+                    {
+                        cmbLotes.SelectedIndex = i;
+                        break;
+                    }
                 }
             }
-
-            if (cmbCameras.Items.Count > 0)
-            {
-                cmbCameras.SelectedIndex = 0;
-                cmbCameras.IsEnabled = true;
-            }
-            else
-            {
-                // ✅ Agregar mensaje claro
-                cmbCameras.Items.Add(new { Index = -1, Name = "❌ No se encontraron cámaras" });
-                cmbCameras.SelectedIndex = 0;
-                cmbCameras.IsEnabled = false;
-
-                MessageBox.Show(
-                    "No se detectaron cámaras conectadas.\n\n" +
-                    "Verifica que:\n" +
-                    "• La cámara esté conectada\n" +
-                    "• Los drivers estén instalados\n" +
-                    "• Otra aplicación no esté usando la cámara",
-                    "Sin Cámaras Disponibles",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-            }
         }
 
-        private void ActualizarEstadoBotones(bool camaraActiva)
+        private void CmbLotes_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            Dispatcher.Invoke(() =>
+            if (cmbLotes.SelectedItem is ComboBoxItem item)
             {
-                BtnIniciar.IsEnabled = !camaraActiva;
-                BtnDetener.IsEnabled = camaraActiva;
-                cmbCameras.IsEnabled = !camaraActiva;
-                cmbLotes.IsEnabled = !camaraActiva;
-                BtnRegistrar.IsEnabled = camaraActiva && _pesoBasculaGramos > 0;
-            });
-        }
-
-        private void ActualizarUI()
-        {
-            Dispatcher.Invoke(() =>
-            {
-                txtEstadoRegistro.Text = _pesoBasculaGramos > 0
-                    ? $"⚖️ Peso actual: {_pesoBasculaGramos:F1}g - {ClasificarPorPeso(_pesoBasculaGramos)}"
-                    : "⚖️ Esperando lectura de báscula...";
-            });
+                txtLoteInfo.Text = $"Lote: {item.Content}";
+            }
         }
 
         private void BtnIniciarCamara_Click(object sender, RoutedEventArgs e)
         {
-            if (_capture != null && _capture.IsOpened())
+            if (cmbCameras.SelectedItem == null)
             {
-                MessageBox.Show("Ya hay una cámara activa. Deténgala primero.");
+                MessageBox.Show("Seleccione una cámara", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            if (cmbCameras.SelectedItem == null || cmbCameras.SelectedIndex == -1)
-            {
-                MessageBox.Show("Seleccione una cámara válida");
-                return;
-            }
-
-            if (cmbLotes.SelectedItem == null || !cmbLotes.IsEnabled)
-            {
-                MessageBox.Show("Seleccione un lote antes de iniciar");
-                return;
-            }
-
-            var selectedCamera = cmbCameras.SelectedItem as dynamic;
-            int cameraIndex = selectedCamera?.Index ?? 0;
-
-            if (cameraIndex < 0)
-            {
-                MessageBox.Show("No hay cámaras disponibles");
-                return;
-            }
+            int camIndex = (cmbCameras.SelectedItem as dynamic)?.Index ?? 0;
 
             try
             {
-                _capture = new VideoCapture(cameraIndex);
+                LibrearRecursosCamara();
+                _capture = new VideoCapture(camIndex);
 
                 if (!_capture.IsOpened())
                 {
-                    _capture.Dispose();
-                    _capture = null;
-                    MessageBox.Show($"No se pudo abrir la cámara {cameraIndex}");
+                    MessageBox.Show($"No se pudo abrir cámara {camIndex}", "Error",
+                        MessageBoxButton.OK, MessageBoxImage.Error);
                     return;
                 }
 
@@ -263,524 +169,481 @@ namespace login
                 _capture.Set(VideoCaptureProperties.FrameHeight, 720);
 
                 _isRunning = true;
+                BtnIniciar.IsEnabled = false;
+                BtnDetener.IsEnabled = true;
+                BtnRegistrar.IsEnabled = true;
 
-                _totalJumbo = 0; _totalAAA = 0; _totalAA = 0;
-                _totalA = 0; _totalB = 0; _totalC = 0;
-                _huevosDetectadosAhora.Clear();
-                _historialDetecciones.Clear();
+                _cts = new CancellationTokenSource();
+                _cameraTask = Task.Run(() => CameraLoop(_cts.Token), _cts.Token);
 
-                _cameraThread = new Thread(CameraLoop);
-                _cameraThread.IsBackground = true;
-                _cameraThread.Start();
-
-                ActualizarEstadoBotones(true);
-                ActualizarContadoresUI();
+                txtEstadoRegistro.Text = "✅ Cámara Activa - Peso + Volumen";
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"❌ Error al iniciar cámara: {ex.Message}", "Error",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-                _capture?.Dispose();
-                _capture = null;
-                _isRunning = false;
+                MessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                LibrearRecursosCamara();
             }
         }
 
-        private void CmbLotes_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void CameraLoop(CancellationToken token)
         {
-            if (cmbLotes.SelectedItem is string selectedItem)
+            string tessDataPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tessdata");
+            if (!Directory.Exists(tessDataPath) || !File.Exists(Path.Combine(tessDataPath, "spa.traineddata")))
             {
-                txtLoteInfo.Text = $"Lote seleccionado: {selectedItem}";
-            }
-        }
-
-        private void CameraLoop()
-        {
-            Mat frame = new Mat();
-
-            while (_isRunning)
-            {
-                if (_capture == null || !_capture.IsOpened())
-                    break;
-
-                try
+                Dispatcher.Invoke(() =>
                 {
-                    _capture.Read(frame);
-
-                    if (!frame.Empty())
-                    {
-                        // ✅ DIBUJAR ROI VISIBLE para calibración
-                        DibujarRectanguloROI(frame);
-
-                        // ✅ Leer peso de la báscula
-                        _pesoBasculaGramos = LeerPesoBascula(frame);
-
-                        // ✅ Mostrar frame con información
-                        Mat processed = frame.Clone();
-                        Cv2.PutText(processed, $"Peso: {_pesoBasculaGramos:F1}g - {ClasificarPorPeso(_pesoBasculaGramos)}",
-                            new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.Green, 2);
-
-                        BitmapSource bitmap = MatToBitmapSource(processed);
-                        bitmap.Freeze();
-                        Dispatcher.Invoke(() => { imgCamara.Source = bitmap; });
-
-                        Dispatcher.Invoke(() =>
-                        {
-                            txtPesoBascula.Text = $"⚖️ Peso: {_pesoBasculaGramos:F1}g";
-                            txtCategoria.Text = $"Categoría: {ClasificarPorPeso(_pesoBasculaGramos)}";
-                            ActualizarUI();
-                            ActualizarEstadoBotones(true);
-                        });
-
-                        processed.Dispose();
-                    }
-                }
-                catch (OpenCVException)
-                {
-                    break;
-                }
-
-                Thread.Sleep(100);
+                    txtEstadoRegistro.Text = "❌ Error Tesseract";
+                    MessageBox.Show("No se encuentra spa.traineddata", "Error",
+                        MessageBoxButton.OK, MessageBoxImage.Error);
+                });
+                return;
             }
 
-            frame.Dispose();
-        }
+            TesseractEngine engine = null;
+            Mat frame = null;
 
-        // ✅ NUEVO: Dibujar rectángulo VISIBLE del ROI (verde brillante)
-        private void DibujarRectanguloROI(Mat frame)
-        {
-            int x = 300;    // Ajustar según posición de tu báscula
-            int y = 150;   // Ajustar según posición de tu báscula
-            int width = 300;
-            int height = 200;
-
-            // ✅ Dibujar rectángulo VERDE BRILLANTE con grosor
-            Cv2.Rectangle(frame,
-                new OpenCvSharp.Rect(x, y, width, height),
-                new Scalar(0, 255, 0),  // Verde brillante (BGR)
-                3);  // Grosor de 3 píxeles
-
-            // ✅ Agregar texto
-            Cv2.PutText(frame, "ROI BASCULA",
-                new Point(x, y - 10),
-                HersheyFonts.HersheySimplex,
-                0.8,
-                new Scalar(0, 255, 0),
-                2);
-
-            // ✅ Líneas de esquina para mayor visibilidad
-            int cornerLength = 30;
-
-            // Esquina superior izquierda
-            Cv2.Line(frame, new Point(x, y), new Point(x + cornerLength, y), new Scalar(0, 255, 0), 3);
-            Cv2.Line(frame, new Point(x, y), new Point(x, y + cornerLength), new Scalar(0, 255, 0), 3);
-
-            // Esquina superior derecha
-            Cv2.Line(frame, new Point(x + width, y), new Point(x + width - cornerLength, y), new Scalar(0, 255, 0), 3);
-            Cv2.Line(frame, new Point(x + width, y), new Point(x + width, y + cornerLength), new Scalar(0, 255, 0), 3);
-
-            // Esquina inferior izquierda
-            Cv2.Line(frame, new Point(x, y + height), new Point(x + cornerLength, y + height), new Scalar(0, 255, 0), 3);
-            Cv2.Line(frame, new Point(x, y + height), new Point(x, y + height - cornerLength), new Scalar(0, 255, 0), 3);
-
-            // Esquina inferior derecha
-            Cv2.Line(frame, new Point(x + width, y + height), new Point(x + width - cornerLength, y + height), new Scalar(0, 255, 0), 3);
-            Cv2.Line(frame, new Point(x + width, y + height), new Point(x + width, y + height - cornerLength), new Scalar(0, 255, 0), 3);
-        }
-
-
-
-
-
-
-        private double LeerPesoBascula(Mat frame)
-        {
             try
             {
-                // 🔧 CONFIGURACIÓN DEL ROI - AJUSTA ESTOS VALORES SEGÚN TU CÁMARA
-                // 💡 Tip: Usa DibujarRectanguloROI para visualizar y calibrar
-                int roiX = 300;
-                int roiY = 150;
-                int roiWidth = 300;   // Debe cubrir SOLO los dígitos del display
-                int roiHeight = 200;
+                engine = new TesseractEngine(tessDataPath, "spa", EngineMode.Default);
+                engine.SetVariable("tessedit_char_whitelist", "0123456789.");
+                frame = new Mat();
 
-                // Validación de límites
-                if (roiX + roiWidth > frame.Width || roiY + roiHeight > frame.Height ||
-                    roiX < 0 || roiY < 0 || roiWidth <= 0 || roiHeight <= 0)
-                    return 0.0;
-
-                // Extraer ROI
-                using (Mat roi = new Mat(frame, new Rect(roiX, roiY, roiWidth, roiHeight)))
-                using (Mat gray = new Mat())
-                using (Mat processed = new Mat())
+                while (!token.IsCancellationRequested && _isRunning)
                 {
-                    // 1️⃣ Conversión a escala de grises
-                    Cv2.CvtColor(roi, gray, ColorConversionCodes.BGR2GRAY);
-
-                    // 2️⃣ Mejora de contraste (CLAHE) - CRUCIAL para displays LCD/LED
-                    using (var clahe = Cv2.CreateCLAHE(2.0, new Size(8, 8)))
+                    try
                     {
-                        clahe.Apply(gray, gray);
-                    }
+                        if (_capture == null || !_capture.IsOpened()) break;
 
-                    // 3️⃣ Suavizado para reducir ruido
-                    Cv2.GaussianBlur(gray, gray, new Size(3, 3), 0);
+                        bool ok = _capture.Read(frame);
+                        if (!ok || frame == null || frame.Empty()) { Thread.Sleep(50); continue; }
 
-                    // 4️⃣ Umbral adaptativo (funciona con cualquier iluminación)
-                    Cv2.AdaptiveThreshold(gray, processed, 255,
-                        AdaptiveThresholdTypes.MeanC,
-                        ThresholdTypes.BinaryInv,
-                        11, 2);
+                        // ========================================
+                        // 🔹 ROI 1: PESO (Inferior - Báscula) 🟢
+                        // ========================================
+                        int pesoX = (frame.Width - ROI_PESO_WIDTH) / 2;
+                        int pesoY = frame.Height - ROI_PESO_HEIGHT - ROI_PESO_MARGEN_INFERIOR;
+                        int pesoW = Math.Min(ROI_PESO_WIDTH, frame.Width - Math.Max(0, pesoX));
+                        int pesoH = Math.Min(ROI_PESO_HEIGHT, frame.Height - Math.Max(0, pesoY));
+                        int pesoSafeX = Math.Max(0, pesoX);
+                        int pesoSafeY = Math.Max(0, pesoY);
 
-                    // 5️⃣ Morfología: cerrar pequeños huecos en los dígitos
-                    using (Mat kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(2, 2)))
-                    using (Mat closed = new Mat())
-                    {
-                        Cv2.MorphologyEx(processed, closed, MorphTypes.Close, kernel, iterations: 1);
-
-                        // 6️⃣ Encontrar contornos y filtrar por área
-                        Point[][] contours = Cv2.FindContoursAsArray(closed,
-                            RetrievalModes.External,
-                            ContourApproximationModes.ApproxSimple);
-
-                        if (contours.Length == 0)
+                        double resultadoOCR = _ultimoPesoConfirmadoUI;
+                        try
                         {
-                            // 🆘 DEBUG: Guarda imagen para análisis
-                            // Cv2.ImWrite($"debug_ocr_{DateTime.Now:HHmmss}.png", processed);
-                            return 0.0;
+                            if (pesoW > 10 && pesoH > 10)
+                            {
+                                Rect roiPeso = new Rect(pesoSafeX, pesoSafeY, pesoW, pesoH);
+                                resultadoOCR = ProcesarOCR(frame, roiPeso, engine);
+                                Cv2.Rectangle(frame, roiPeso, Scalar.Green, 2);
+                                Cv2.PutText(frame, $"Peso: {resultadoOCR:F1}g",
+                                    new Point(pesoSafeX, pesoSafeY - 10),
+                                    HersheyFonts.HersheySimplex, 0.7, Scalar.Green, 2);
+                            }
                         }
+                        catch (Exception ex) { Debug.WriteLine($"Error OCR: {ex.Message}"); }
 
-                        // 7️⃣ Crear imagen limpia solo con contornos válidos
-                        using (Mat cleanImage = Mat.Zeros(processed.Size(), MatType.CV_8UC1))
+                        // ========================================
+                        // 🔹 ROI 2: VOLUMEN (Superior - Huevo) 🔵
+                        // SISTEMA HÍBRIDO: Visual + Fallback por peso
+                        // ========================================
+                        double volumenDetectado = 0.0;
+                        bool deteccionVisualExitosa = false;
+
+                        try
                         {
-                            foreach (var contour in contours)
+                            int volSearchX = (frame.Width - ROI_VOLUMEN_WIDTH) / 2;
+                            int volSearchY = ROI_VOLUMEN_MARGEN_SUPERIOR;
+                            int volSearchW = Math.Min(ROI_VOLUMEN_WIDTH, frame.Width - Math.Max(0, volSearchX));
+                            int volSearchH = Math.Min(ROI_VOLUMEN_HEIGHT, frame.Height - Math.Max(0, volSearchY));
+                            int volSafeX = Math.Max(0, volSearchX);
+                            int volSafeY = Math.Max(0, volSearchY);
+
+                            if (volSearchW > 20 && volSearchH > 20)
                             {
-                                double area = Cv2.ContourArea(contour);
-                                // Filtrar ruido (<10) y elementos muy grandes (>80% del ROI)
-                                if (area > 10 && area < (roiWidth * roiHeight * 0.8))
+                                Rect searchArea = new Rect(volSafeX, volSafeY, volSearchW, volSearchH);
+
+                                // 🔹 Intentar detección visual
+                                volumenDetectado = DetectarVolumenConElipse(frame, searchArea, out deteccionVisualExitosa);
+
+                                // 🔹 Si falla la detección visual por varios frames, usar peso como fallback
+                                if (!deteccionVisualExitosa)
                                 {
-                                    Cv2.DrawContours(cleanImage, new[] { contour }, -1, Scalar.White, -1);
-                                }
-                            }
-
-                            // 8️⃣ OCR con Tesseract - CONFIGURACIÓN CORREGIDA
-                            string tessdataPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tessdata");
-
-                            // Verificar que existe la carpeta tessdata
-                            if (!Directory.Exists(tessdataPath))
-                            {
-                                System.Diagnostics.Debug.WriteLine($"⚠️ Carpeta tessdata no encontrada: {tessdataPath}");
-                                return 0.0;
-                            }
-
-                            string tempPath = Path.Combine(Path.GetTempPath(), $"ocr_{Guid.NewGuid()}.png");
-                            try
-                            {
-                                Cv2.ImWrite(tempPath, cleanImage);
-
-                                using (var engine = new TesseractEngine(tessdataPath, "eng", EngineMode.Default))
-                                {
-                                    // ✅ Whitelist: solo dígitos y punto decimal
-                                    engine.SetVariable("tessedit_char_whitelist", "0123456789.");
-
-                                    // ✅ PageSegMode 6 = "Assume a single uniform block of text" (IDEAL para números)
-                                    engine.SetVariable("tessedit_pageseg_mode", "6");
-
-                                    // ✅ Mejorar precisión en dígitos
-                                    engine.SetVariable("tessedit_do_invert", "0");
-
-                                    using (var img = Pix.LoadFromFile(tempPath))
-                                    using (var page = engine.Process(img))
+                                    _framesSinDetectar++;
+                                    if (_framesSinDetectar >= 10) // ~0.3 segundos sin detectar
                                     {
-                                        string textoCrudo = page.GetText().Trim();
-                                        System.Diagnostics.Debug.WriteLine($"🔍 OCR Raw: '{textoCrudo}'");
-
-                                        // Limpiar texto: solo números y punto
-                                        string textoLimpio = new string(textoCrudo
-                                            .Where(c => char.IsDigit(c) || c == '.').ToArray());
-
-                                        double peso = 0.0;
-
-                                        if (!string.IsNullOrEmpty(textoLimpio) &&
-                                            double.TryParse(textoLimpio,
-                                                System.Globalization.NumberStyles.Number,
-                                                System.Globalization.CultureInfo.InvariantCulture,
-                                                out peso) &&
-                                            peso > 0 && peso <= 500) // ✅ Rango ampliado para básculas reales
+                                        // Usar peso como volumen de respaldo (1g ≈ 1cm³)
+                                        if (_ultimoPesoConfirmadoUI > 20.0 && _ultimoPesoConfirmadoUI < 150.0)
                                         {
-                                            // ✅ ÉXITO: Mostrar peso en el frame principal
-                                            Cv2.PutText(frame, $"PESO: {peso:F1}g",
-                                                new Point(10, frame.Height - 20),
-                                                HersheyFonts.HersheySimplex, 1.2, new Scalar(0, 255, 0), 2);
-
-                                            return peso;
-                                        }
-                                        else
-                                        {
-                                            System.Diagnostics.Debug.WriteLine($"⚠️ Peso inválido: '{textoLimpio}' -> {peso}");
+                                            volumenDetectado = _ultimoPesoConfirmadoUI;
+                                            Debug.WriteLine($"🔄 Fallback: usando peso como volumen ({volumenDetectado:F1} cm³)");
                                         }
                                     }
                                 }
-                            }
-                            catch (Exception ex)
-                            {
-                                System.Diagnostics.Debug.WriteLine($"❌ Error en OCR: {ex.Message}");
-                            }
-                            finally
-                            {
-                                try { File.Delete(tempPath); } catch { }
+                                else
+                                {
+                                    _framesSinDetectar = 0; // Resetear contador si detectó
+                                }
+
+                                // 🔹 LÓGICA DE BLOQUEO/DESBLOQUEO
+                                if (_volumenBloqueado && _ultimoPesoConfirmadoUI > 0)
+                                {
+                                    double cambioPeso = Math.Abs(_ultimoPesoConfirmadoUI - _pesoReferenciaBloqueo);
+                                    if (cambioPeso >= UMBRAL_DESBLOQUEO)
+                                    {
+                                        _volumenBloqueado = false;
+                                        Debug.WriteLine($"🔓 Desbloqueado (peso cambió: {cambioPeso:F1}g)");
+                                    }
+                                }
+
+                                if (!_volumenBloqueado && volumenDetectado > 0 && _ultimoPesoConfirmadoUI > 20.0)
+                                {
+                                    double diferencia = Math.Abs(volumenDetectado - _ultimoPesoConfirmadoUI);
+
+                                    if (diferencia <= UMBRAL_BLOQUEO)
+                                    {
+                                        // ✅ Coincidencia: bloquear
+                                        _volumenActual = volumenDetectado;
+                                        _volumenBloqueado = true;
+                                        _pesoReferenciaBloqueo = _ultimoPesoConfirmadoUI;
+                                    }
+                                    else
+                                    {
+                                        // Suavizar transición
+                                        _volumenActual = _volumenActual == 0 ? volumenDetectado
+                                            : (_volumenActual * 0.7 + volumenDetectado * 0.3);
+                                    }
+                                }
+                                else if (!_volumenBloqueado && volumenDetectado > 0)
+                                {
+                                    _volumenActual = _volumenActual == 0 ? volumenDetectado
+                                        : (_volumenActual * 0.7 + volumenDetectado * 0.3);
+                                }
                             }
                         }
+                        catch (Exception ex)
+                        {
+                            Debug.WriteLine($"Error volumen: {ex.Message}");
+                            // Fallback de emergencia
+                            if (_ultimoPesoConfirmadoUI > 20.0)
+                                _volumenActual = _ultimoPesoConfirmadoUI;
+                        }
+
+                        // ========================================
+                        // 🔹 ACTUALIZAR UI
+                        // ========================================
+                        Dispatcher.Invoke(() =>
+                        {
+                            imgCamara.Source = frame.ToWriteableBitmap();
+                            txtPesoBascula.Text = $"⚖️ Peso: {resultadoOCR:F1}g";
+
+                            // 🔹 SIEMPRE mostrar un valor de volumen
+                            if (_volumenActual > 0)
+                            {
+                                string indicador = _volumenBloqueado ? "🔒" : (_framesSinDetectar > 5 ? "⚡" : "📐");
+                                txtVolumen.Text = $"{indicador} Volumen: {_volumenActual:F1} cm³";
+                            }
+                            else if (_ultimoPesoConfirmadoUI > 0)
+                            {
+                                // Fallback visual: mostrar peso como volumen estimado
+                                txtVolumen.Text = $"⚡ Volumen: ~{_ultimoPesoConfirmadoUI:F1} cm³ (estimado)";
+                            }
+                            else
+                            {
+                                txtVolumen.Text = "📐 Volumen: Detectando...";
+                            }
+
+                            txtCategoria.Text = $"Categoría: {ClasificarPeso(resultadoOCR)}";
+                        });
+
+                        Thread.Sleep(30);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"Error bucle: {ex.Message}");
+                        Thread.Sleep(100);
                     }
                 }
-                return 0.0;
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"❌ Excepción en LeerPesoBascula: {ex}");
-                return 0.0;
+                Debug.WriteLine($"Error grave: {ex}");
+                Dispatcher.Invoke(() =>
+                {
+                    txtEstadoRegistro.Text = $"❌ Error: {ex.Message}";
+                    MessageBox.Show($"Error:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                });
+            }
+            finally
+            {
+                engine?.Dispose();
+                frame?.Dispose();
+                LibrearRecursosCamara();
+
+                Dispatcher.Invoke(() =>
+                {
+                    BtnIniciar.IsEnabled = true;
+                    BtnDetener.IsEnabled = false;
+                    BtnRegistrar.IsEnabled = false;
+                    _isRunning = false;
+                    txtEstadoRegistro.Text = "⏹ Detenido";
+                    imgCamara.Source = null;
+                });
             }
         }
 
-
-        // ✅ Conversión Mat a BitmapSource (sin OpenCvSharp.Extensions)
-        private BitmapSource MatToBitmapSource(Mat mat)
+        /// <summary>
+        /// Detecta el huevo y calcula volumen.
+        /// Retorna 0.0 si no detecta, pero establece deteccionVisualExitosa = false para fallback.
+        /// </summary>
+        private double DetectarVolumenConElipse(Mat frame, Rect searchArea, out bool deteccionExitosa)
         {
-            using (var ms = new MemoryStream())
-            {
-                // ✅ CORREGIDO: Usar array de bytes con 'out'
-                Cv2.ImEncode(".bmp", mat, out byte[] data);
-                ms.Write(data, 0, data.Length);
-                ms.Seek(0, SeekOrigin.Begin);
+            deteccionExitosa = false;
 
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.StreamSource = ms;
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.EndInit();
-                bitmap.Freeze();
+            if (frame == null || frame.Empty()) return 0.0;
 
-                return bitmap;
-            }
-        }
-
-        // ✅ CLASIFICACIÓN POR PESO (estándar internacional)
-        private string ClasificarPorPeso(double pesoGramos)
-        {
-            if (pesoGramos >= 70) return "Jumbo";
-            if (pesoGramos >= 65) return "AAA";
-            if (pesoGramos >= 60) return "AA";
-            if (pesoGramos >= 55) return "A";
-            if (pesoGramos >= 50) return "B";
-            return "C";
-        }
-
-        private void ActualizarContadoresUI()
-        {
-            Dispatcher.Invoke(() =>
-            {
-                txtJumbo.Text = $"Jumbo: {_totalJumbo}";
-                txtAAA.Text = $"AAA: {_totalAAA}";
-                txtAA.Text = $"AA: {_totalAA}";
-                txtA.Text = $"A: {_totalA}";
-                txtB.Text = $"B: {_totalB}";
-                txtC.Text = $"C: {_totalC}";
-                txtTotal.Text = $"Total: {_totalJumbo + _totalAAA + _totalAA + _totalA + _totalB + _totalC}";
-            });
-        }
-
-        // ✅ REGISTRAR HUEVO ACTUAL (basado en peso de báscula)
-        private void BtnRegistrar_Click(object sender, RoutedEventArgs e)
-        {
-            if (_pesoBasculaGramos <= 0)
-            {
-                MessageBox.Show("No se detectó peso en la báscula. Coloque un huevo.",
-                    "Sin Peso", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            string categoria = ClasificarPorPeso(_pesoBasculaGramos);
-
-            _huevosDetectadosAhora.Add(new EggInfo
-            {
-                Categoria = categoria,
-                Peso = _pesoBasculaGramos
-            });
-
-            // ✅ Acumular contadores
-            switch (categoria)
-            {
-                case "Jumbo": _totalJumbo++; break;
-                case "AAA": _totalAAA++; break;
-                case "AA": _totalAA++; break;
-                case "A": _totalA++; break;
-                case "B": _totalB++; break;
-                case "C": _totalC++; break;
-            }
-
-            string registro = $"Huevo #{_huevosDetectadosAhora.Count}: {_pesoBasculaGramos:F1}g - {categoria}";
-            _historialDetecciones.Add(registro);
-
-            ActualizarContadoresUI();
-            ActualizarUI();
-
-            MessageBox.Show($"✅ Registrado: {registro}", "Éxito",
-                MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-
-        // ✅ GUARDAR TODO EN BASE DE DATOS
-        private void BtnGuardarTodo_Click(object sender, RoutedEventArgs e)
-        {
-            int totalAcumulado = _totalJumbo + _totalAAA + _totalAA + _totalA + _totalB + _totalC;
-
-            if (totalAcumulado == 0)
-            {
-                MessageBox.Show("No hay huevos acumulados para guardar.",
-                    "Sin Datos", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            string loteSeleccionado = ObtenerIdLoteSeleccionado();
+            Mat hsv = null, mask = null, cleaned = null;
 
             try
             {
-                var nuevoRegistro = new ProduccionModel
+                using (Mat searchMat = new Mat(frame, searchArea))
                 {
-                    Id = 0,
-                    Fecha = DateTime.Now,
-                    Lote = loteSeleccionado,
-                    Jumbo = _totalJumbo,
-                    AAA = _totalAAA,
-                    AA = _totalAA,
-                    A = _totalA,
-                    B = _totalB,
-                    C = _totalC
-                };
+                    hsv = new Mat(); mask = new Mat(); cleaned = new Mat();
 
-                ProduccionService.GuardarProduccion(nuevoRegistro);
+                    // 1. Segmentación de color - RANGO MÁS FLEXIBLE
+                    Cv2.CvtColor(searchMat, hsv, ColorConversionCodes.BGR2HSV);
+                    Scalar lower = new Scalar(0, 0, 140);    // 🔹 Más bajo para detectar huevos oscuros
+                    Scalar upper = new Scalar(180, 100, 255); // 🔹 Más alto para tolerar brillos
+                    Cv2.InRange(hsv, lower, upper, mask);
 
-                string mensaje = $"✅ Se guardó UNA SOLA FILA con {totalAcumulado} huevo(s):\n\n";
-                mensaje += $"Lote: {loteSeleccionado}\n";
-                mensaje += $"Huevos registrados: {_huevosDetectadosAhora.Count}\n\n";
-                if (_totalJumbo > 0) mensaje += $"  🥚 Jumbo: {_totalJumbo}\n";
-                if (_totalAAA > 0) mensaje += $"  🥚 AAA: {_totalAAA}\n";
-                if (_totalAA > 0) mensaje += $"  🥚 AA: {_totalAA}\n";
-                if (_totalA > 0) mensaje += $"  🥚 A: {_totalA}\n";
-                if (_totalB > 0) mensaje += $"  🥚 B: {_totalB}\n";
-                if (_totalC > 0) mensaje += $"  🥚 C: {_totalC}\n";
+                    // 2. Limpieza morfológica más agresiva
+                    var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(7, 7)); // 🔹 Kernel más grande
+                    Cv2.MorphologyEx(mask, cleaned, MorphTypes.Open, kernel);
+                    Cv2.MorphologyEx(cleaned, cleaned, MorphTypes.Close, kernel);
 
-                MessageBox.Show(mensaje, "Guardado Exitoso",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
+                    // 3. Encontrar contornos
+                    Cv2.FindContours(cleaned, out Point[][] contours, out _,
+                        RetrievalModes.External, ContourApproximationModes.ApproxSimple);
 
-                // ✅ Resetear contadores
-                _totalJumbo = 0; _totalAAA = 0; _totalAA = 0;
-                _totalA = 0; _totalB = 0; _totalC = 0;
-                _huevosDetectadosAhora.Clear();
-                _historialDetecciones.Clear();
+                    if (contours.Length == 0) return 0.0;
 
-                ActualizarContadoresUI();
-                ActualizarEstadoBotones(_isRunning);
-                ActualizarUI();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"❌ Error al guardar: {ex.Message}",
-                    "Error de Base de Datos", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
+                    // 4. Buscar el mejor contorno - VALIDACIÓN MÁS FLEXIBLE
+                    var eggContour = contours
+                        .Where(c => c != null && c.Length > 4) // 🔹 Mínimo 4 puntos
+                        .Where(c => { double a = Cv2.ContourArea(c); return a >= MIN_EGG_AREA && a <= MAX_EGG_AREA; })
+                        .OrderByDescending(c => Cv2.ContourArea(c))
+                        .FirstOrDefault();
 
-        private void BtnDetenerCamara_Click(object sender, RoutedEventArgs e)
-        {
-            _isRunning = false;
+                    if (eggContour == null) return 0.0;
 
-            if (_cameraThread != null && _cameraThread.IsAlive)
-            {
-                _cameraThread.Join(1000);
-            }
+                    // 5. Ajustar Elipse
+                    RotatedRect ellipse = Cv2.FitEllipse(eggContour);
+                    double majorAxis = Math.Max(ellipse.Size.Width, ellipse.Size.Height);
+                    double minorAxis = Math.Min(ellipse.Size.Width, ellipse.Size.Height);
 
-            Thread.Sleep(100);
+                    // 🔹 Validación más permisiva
+                    if (majorAxis < 15 || minorAxis < 10) return 0.0;
 
-            try
-            {
-                if (_capture != null)
-                {
-                    if (_capture.IsOpened())
-                        _capture.Release();
-                    _capture.Dispose();
-                    _capture = null;
+                    // 6. Cálculo de volumen
+                    double largoCm = majorAxis / PIXELS_PER_CM;
+                    double anchoCm = minorAxis / PIXELS_PER_CM;
+                    double volumen = FACTOR_FORMA_HUEVO * largoCm * (anchoCm * anchoCm);
+
+                    // 🔹 Validación de rango más amplia
+                    if (volumen < 5 || volumen > 200) return 0.0;
+
+                    // 7. Dibujar resultados
+                    var center = new Point(
+                        (int)(ellipse.Center.X + searchArea.X),
+                        (int)(ellipse.Center.Y + searchArea.Y));
+
+                    var ellipseSizeInt = new Size(
+                        (int)Math.Round(ellipse.Size.Width),
+                        (int)Math.Round(ellipse.Size.Height));
+
+                    Cv2.Ellipse(frame, center, ellipseSizeInt, ellipse.Angle, 0, 360, Scalar.Blue, 2);
+
+                    // Indicador visual
+                    string textoVol = _volumenBloqueado ? $"🔒 {volumen:F1}" : $"📐 {volumen:F1}";
+                    Scalar color = _volumenBloqueado ? Scalar.Green : Scalar.Cyan;
+
+                    Cv2.PutText(frame, $"{textoVol} cm³",
+                        new Point(center.X - 40, center.Y - 20),
+                        HersheyFonts.HersheySimplex, 0.65, color, 2);
+
+                    deteccionExitosa = true; // ✅ Detección exitosa
+                    return Math.Round(volumen, 1);
                 }
             }
-            catch (ObjectDisposedException) { }
-
-            Dispatcher.Invoke(() =>
-            {
-                imgCamara.Source = null;
-                ActualizarEstadoBotones(false);
-            });
+            catch (Exception ex) { Debug.WriteLine($"Error Vol: {ex.Message}"); return 0.0; }
+            finally { hsv?.Dispose(); mask?.Dispose(); cleaned?.Dispose(); }
         }
 
+        private double ProcesarOCR(Mat frame, Rect roi, TesseractEngine engine)
+        {
+            if (frame == null || engine == null) return _ultimoPesoConfirmadoUI;
+
+            Mat subMat = null, gray = null, thresh = null, dilated = null;
+
+            try
+            {
+                if (roi.X < 0 || roi.Y < 0 || roi.X + roi.Width > frame.Width || roi.Y + roi.Height > frame.Height)
+                    return _ultimoPesoConfirmadoUI;
+
+                subMat = new Mat(frame, roi);
+                gray = new Mat();
+                thresh = new Mat();
+                dilated = new Mat();
+
+                Cv2.CvtColor(subMat, gray, ColorConversionCodes.BGR2GRAY);
+                Cv2.GaussianBlur(gray, gray, new Size(3, 3), 0);
+                Cv2.Threshold(gray, thresh, 0, 255, ThresholdTypes.BinaryInv | ThresholdTypes.Otsu);
+
+                var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(2, 2));
+                Cv2.Dilate(thresh, dilated, kernel);
+
+                var bytes = dilated.ToBytes(".png");
+                using (var pix = Pix.LoadFromMemory(bytes))
+                using (var page = engine.Process(pix, PageSegMode.SingleLine))
+                {
+                    string rawText = page.GetText()?.Trim() ?? "";
+                    string cleanText = new string(rawText.Where(c => char.IsDigit(c) || c == '.').ToArray());
+
+                    if (double.TryParse(cleanText, NumberStyles.Any, CultureInfo.InvariantCulture, out double rawPeso))
+                    {
+                        if (rawPeso > 200.0 || rawPeso < 5.0) return _ultimoPesoConfirmadoUI;
+
+                        if (Math.Abs(rawPeso - _ultimoPesoConfirmadoUI) < 0.3)
+                            _lecturasEstables++;
+                        else
+                        {
+                            _ultimoPesoConfirmadoUI = rawPeso;
+                            _lecturasEstables = 0;
+                        }
+
+                        if (_lecturasEstables >= 2) return rawPeso;
+                    }
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine($"Error OCR: {ex.Message}"); }
+            finally { subMat?.Dispose(); gray?.Dispose(); thresh?.Dispose(); dilated?.Dispose(); }
+
+            return _ultimoPesoConfirmadoUI;
+        }
+
+        private static string ClasificarPeso(double p)
+        {
+            if (p >= 78.0) return "Jumbo";
+            if (p >= 67.0) return "AAA";
+            if (p >= 60.0) return "AA";
+            if (p >= 53.0) return "A";
+            if (p >= 46.0) return "B";
+            if (p > 5.0) return "C";
+            return "---";
+        }
+
+        private void BtnRegistrar_Click(object sender, RoutedEventArgs e)
+        {
+            string cat = ClasificarPeso(_ultimoPesoConfirmadoUI);
+            if (cat == "---") return;
+
+            switch (cat)
+            {
+                case "Jumbo": _countJumbo++; txtJumbo.Text = $"🥚 Jumbo: {_countJumbo}"; break;
+                case "AAA": _countAAA++; txtAAA.Text = $"🥚 AAA: {_countAAA}"; break;
+                case "AA": _countAA++; txtAA.Text = $"🥚 AA: {_countAA}"; break;
+                case "A": _countA++; txtA.Text = $"🥚 A: {_countA}"; break;
+                case "B": _countB++; txtB.Text = $"🥚 B: {_countB}"; break;
+                case "C": _countC++; txtC.Text = $"🥚 C: {_countC}"; break;
+            }
+
+            int total = _countJumbo + _countAAA + _countAA + _countA + _countB + _countC;
+            txtTotal.Text = $"📦 TOTAL: {total}";
+
+            // Resetear para nuevo huevo
+            _volumenBloqueado = false;
+            _volumenActual = 0.0;
+            _framesSinDetectar = 0;
+
+            txtEstadoRegistro.Text = $"✅ Registrado!";
+        }
+
+        private void BtnGuardarTodo_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                int idLote = -1;
+                string textoLote = "Sin seleccionar";
+
+                if (cmbLotes.SelectedItem is ComboBoxItem item)
+                {
+                    idLote = item.Tag is int id ? id : -1;
+                    textoLote = item.Content?.ToString() ?? "Desconocido";
+                }
+
+                if (idLote <= 0)
+                {
+                    MessageBox.Show("⚠️ Seleccione un lote", "Advertencia",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var prod = new ProduccionModel
+                {
+                    Id = 0,
+                    Fecha = DateTime.Today,
+                    Lote = textoLote,
+                    Jumbo = _countJumbo,
+                    AAA = _countAAA,
+                    AA = _countAA,
+                    A = _countA,
+                    B = _countB,
+                    C = _countC
+                };
+
+                ProduccionService.GuardarProduccion(prod);
+
+                string resumen = $"✅ GUARDADO\n━━━━━━━━\n" +
+                               $"Lote: {textoLote}\n" +
+                               $"Peso: {_ultimoPesoConfirmadoUI:F1}g | Vol: {_volumenActual:F1} cm³\n" +
+                               $"━━━━━━━━\n" +
+                               $"J:{_countJumbo} AAA:{_countAAA} AA:{_countAA}\n" +
+                               $"A:{_countA} B:{_countB} C:{_countC}\n" +
+                               $"━━━━━━━━\n" +
+                               $"TOTAL: {prod.TotalHuevos}\nID BD: {prod.Id}";
+
+                MessageBox.Show(resumen, "✅ Guardado", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"❌ Error BD: {ex.Message}", "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void BtnDetenerCamara_Click(object sender, RoutedEventArgs e)
+        {
+            _isRunning = false;
+            _cts?.Cancel();
+            if (_cameraTask != null) await Task.WhenAny(_cameraTask, Task.Delay(5000));
+            LibrearRecursosCamara();
+            _cts?.Dispose();
+            _cts = null;
+        }
+
+        private void LibrearRecursosCamara()
+        {
+            try { _capture?.Release(); _capture?.Dispose(); } catch { }
+            _capture = null;
+        }
 
         protected override void OnClosed(EventArgs e)
         {
             _isRunning = false;
-
-            if (_cameraThread != null && _cameraThread.IsAlive)
-            {
-                _cameraThread.Join(1000);
-            }
-
-            try
-            {
-                if (_capture != null)
-                {
-                    if (_capture.IsOpened())
-                        _capture.Release();
-                    _capture.Dispose();
-                    _capture = null;
-                }
-            }
-            catch (ObjectDisposedException) { }
-
+            _cts?.Cancel();
+            LibrearRecursosCamara();
+            _cts?.Dispose();
             base.OnClosed(e);
-        }
-        // ✅ Botón Recargar Lotes
-        private void BtnRecargarLotes_Click(object sender, RoutedEventArgs e)
-        {
-            System.Diagnostics.Debug.WriteLine("🔄 Recargando lotes manualmente...");
-
-            // ✅ Forzar recarga desde la base de datos
-            try
-            {
-                // Si tienes un método para recargar desde BD, llámalo aquí
-                // Ejemplo: LoteService.RecargarDesdeBD();
-
-                CargarLotes();
-
-                if (cmbLotes.IsEnabled && cmbLotes.Items.Count > 0)
-                {
-                    MessageBox.Show("✅ Lotes recargados correctamente",
-                        "Éxito",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                }
-                else
-                {
-                    MessageBox.Show("⚠️ Sigue sin haber lotes disponibles.\n\n" +
-                        "Ve al módulo de 'Lotes' y:\n" +
-                        "1. Registra al menos un lote\n" +
-                        "2. O activa un lote existente",
-                        "Sin Lotes",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"❌ Error al recargar: {ex.Message}",
-                    "Error",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
         }
     }
 }

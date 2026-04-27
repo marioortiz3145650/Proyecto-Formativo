@@ -180,7 +180,7 @@
 
             <!-- Footer -->
             <StackPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,20,0,0">
-                <TextBlock Text="© 2024 layingHens" 
+                <TextBlock Text="© 2026 layingHens" 
                            FontSize="11" 
                            Foreground="#ADB5BD"
                            HorizontalAlignment="Center"/>

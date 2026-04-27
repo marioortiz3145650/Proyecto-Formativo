@@ -182,7 +182,7 @@ namespace login
 
         private void BtnInventario_Click(object sender, RoutedEventArgs e)
         {
-            TitleHeader.Text = "📦 Inventario";
+            TitleHeader.Text = "📦 Reportes";
             CargarInventario();
             ResaltarBotonActivo("Inventario");
         }

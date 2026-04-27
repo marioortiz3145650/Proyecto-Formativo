@@ -117,7 +117,7 @@
                       VerticalScrollBarVisibility="Auto">
             <StackPanel VerticalAlignment="Top">
 
-                <!-- Peso y Categoría -->
+                <!-- Peso, Volumen y Categoría -->
                 <Border Background="#E8F5E9" CornerRadius="8" Padding="15" Margin="0,0,0,15">
                     <StackPanel>
                         <TextBlock x:Name="txtPesoBascula" 
@@ -125,6 +125,13 @@
                                    FontSize="20"
                                    FontWeight="Bold"
                                    Foreground="#0C7A2C"
+                                   Margin="0,0,0,5"/>
+
+                        <TextBlock x:Name="txtVolumen" 
+                                   Text="📐 Volumen: 0.0 cm³"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#1E5799"
                                    Margin="0,0,0,5"/>
 
                         <TextBlock x:Name="txtCategoria" 

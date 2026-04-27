@@ -179,8 +179,8 @@
                         <StackPanel x:Name="PanelAlimentoSubmenu" Visibility="Collapsed">
                             <Button x:Name="BtnAlimentosLista" Content="📦  Alimentos" Click="BtnAlimentosLista_Click" 
                                     Style="{StaticResource SubMenuButtonStyle}" Tag="AlimentosLista" Margin="24 0" HorizontalAlignment="Left"/>
-                            <Button x:Name="BtnInventario" Content="📊  Inventario" Click="BtnInventario_Click" 
-                                    Style="{StaticResource SubMenuButtonStyle}" Tag="Inventario" Margin="24 0" HorizontalAlignment="Left"/>
+                            <Button x:Name="BtnInventario" Content="📊  Reportes" Click="BtnInventario_Click" 
+                                    Style="{StaticResource SubMenuButtonStyle}" Tag="Reportes" Margin="24 0" HorizontalAlignment="Left"/>
                         </StackPanel>
 
                         <!-- Usuarios -->
