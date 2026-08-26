@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using Microsoft.Data.Sqlite;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace login
 {
@@ -8,18 +10,32 @@ namespace login
     {
         public static ObservableCollection<Usuario> Usuarios { get; } = new();
 
+        public static string HashPassword(string password)
+        {
+            if (string.IsNullOrEmpty(password)) return string.Empty;
+            using (SHA256 sha256Hash = SHA256.Create())
+            {
+                byte[] bytes = sha256Hash.ComputeHash(Encoding.UTF8.GetBytes(password));
+                StringBuilder builder = new StringBuilder();
+                for (int i = 0; i < bytes.Length; i++)
+                {
+                    builder.Append(bytes[i].ToString("x2"));
+                }
+                return builder.ToString();
+            }
+        }
+
         // ✅ NO cargar automáticamente en el constructor estático
         // static UsuarioService() { CargarUsuarios(); }
 
-        // ✅ Cargar usuarios desde SQLite
+        // ✅ Cargar usuarios desde SQLite (migrando previamente contraseñas sin hash)
         public static void CargarUsuarios()
         {
+            MigrarContrasenasExistentes();
             Usuarios.Clear();
 
             try
             {
-                
-
                 using (var conn = DatabaseConnection.GetConnection())
                 {
                     conn.Open();
@@ -83,6 +99,54 @@ namespace login
             }
         }
 
+        // ✅ Convierte automáticamente cualquier contraseña almacenada en texto plano a SHA-256 en la base de datos
+        public static void MigrarContrasenasExistentes()
+        {
+            try
+            {
+                using (var conn = DatabaseConnection.GetConnection())
+                {
+                    conn.Open();
+                    var usuariosAActualizar = new System.Collections.Generic.List<(int Id, string NewHash)>();
+
+                    using (var cmdSelect = conn.CreateCommand())
+                    {
+                        cmdSelect.CommandText = "SELECT id, password FROM usuarios";
+                        using (var reader = cmdSelect.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                int id = Convert.ToInt32(reader["id"]);
+                                string currentPass = reader["password"] == DBNull.Value ? "" : reader["password"].ToString() ?? "";
+
+                                // Si la contraseña no está hasheada (no tiene longitud 64 caracteres de SHA-256)
+                                if (!string.IsNullOrEmpty(currentPass) && currentPass.Length != 64)
+                                {
+                                    string newHash = HashPassword(currentPass);
+                                    usuariosAActualizar.Add((id, newHash));
+                                }
+                            }
+                        }
+                    }
+
+                    foreach (var item in usuariosAActualizar)
+                    {
+                        using (var cmdUpdate = conn.CreateCommand())
+                        {
+                            cmdUpdate.CommandText = "UPDATE usuarios SET password = @Password WHERE id = @Id";
+                            cmdUpdate.Parameters.AddWithValue("@Password", item.NewHash);
+                            cmdUpdate.Parameters.AddWithValue("@Id", item.Id);
+                            cmdUpdate.ExecuteNonQuery();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"❌ Error al migrar contraseñas: {ex.Message}");
+            }
+        }
+
         // ✅ Guardar usuario (Insert o Update)
         public static void GuardarUsuario(Usuario usuario)
         {
@@ -114,9 +178,10 @@ namespace login
                             WHERE nombre_usuario = @NombreUsuario";
 
                         cmd.Parameters.Clear();
+                        string passwordHashUpdate = HashPassword(usuario.Password);
                         cmd.Parameters.AddWithValue("@Nombre", usuario.Nombre ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@Email", usuario.Email ?? (object)DBNull.Value);
-                        cmd.Parameters.AddWithValue("@Password", usuario.Password ?? (object)DBNull.Value);
+                        cmd.Parameters.AddWithValue("@Password", string.IsNullOrEmpty(passwordHashUpdate) ? (object)DBNull.Value : passwordHashUpdate);
                         cmd.Parameters.AddWithValue("@Rol", usuario.Rol ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@NombreUsuario", usuario.NombreUsuario ?? (object)DBNull.Value);
 
@@ -136,9 +201,10 @@ namespace login
                             VALUES (@Nombre, @NombreUsuario, @Password, @Rol, @Email, datetime('now'))";
 
                         cmd.Parameters.Clear();
+                        string passwordHash = HashPassword(usuario.Password);
                         cmd.Parameters.AddWithValue("@Nombre", usuario.Nombre ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@NombreUsuario", usuario.NombreUsuario ?? (object)DBNull.Value);
-                        cmd.Parameters.AddWithValue("@Password", usuario.Password ?? (object)DBNull.Value);
+                        cmd.Parameters.AddWithValue("@Password", string.IsNullOrEmpty(passwordHash) ? (object)DBNull.Value : passwordHash);
                         cmd.Parameters.AddWithValue("@Rol", usuario.Rol ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@Email", usuario.Email ?? (object)DBNull.Value);
 
@@ -168,8 +234,9 @@ namespace login
 
                 using (var cmd = conn.CreateCommand())
                 {
+                    string passwordHash = HashPassword(nuevaPassword);
                     cmd.CommandText = "UPDATE usuarios SET password = @Password WHERE nombre_usuario = @Usuario";
-                    cmd.Parameters.AddWithValue("@Password", nuevaPassword ?? (object)DBNull.Value);
+                    cmd.Parameters.AddWithValue("@Password", string.IsNullOrEmpty(passwordHash) ? (object)DBNull.Value : passwordHash);
                     cmd.Parameters.AddWithValue("@Usuario", nombreUsuario);
 
                     var rowsAffected = cmd.ExecuteNonQuery();
@@ -211,38 +278,30 @@ namespace login
             }
         }
 
-        // ✅ Validar login - VERSIÓN SQLite
+        // ✅ Validar login - VERSIÓN SQLite (Hasheado estricto)
         public static Usuario? ValidarLogin(string usuario, string password)
         {
             try
             {
-                
+                // Asegura que cualquier usuario con clave sin hash en la BD sea migrado a SHA-256
+                MigrarContrasenasExistentes();
 
                 using (var conn = DatabaseConnection.GetConnection())
                 {
                     conn.Open();
 
-                    // ✅ Verificar cuántos usuarios hay
+                    // ✅ Intentar login comparando únicamente el hash SHA-256
                     using (var cmd = conn.CreateCommand())
                     {
-                        cmd.CommandText = "SELECT COUNT(*) FROM usuarios";
-                        var total = cmd.ExecuteScalar();
-                        
-                    }
-
-                    // ✅ Intentar login
-                    using (var cmd = conn.CreateCommand())
-                    {
+                        string passwordHash = HashPassword(password);
                         cmd.CommandText = "SELECT id, nombre, nombre_usuario, password, rol, email, fecha_registro FROM usuarios WHERE nombre_usuario = @Usuario AND password = @Password";
                         cmd.Parameters.AddWithValue("@Usuario", usuario);
-                        cmd.Parameters.AddWithValue("@Password", password);
+                        cmd.Parameters.AddWithValue("@Password", passwordHash);
 
                         using (var reader = cmd.ExecuteReader())
                         {
                             if (reader.Read())
                             {
-                                
-
                                 return new Usuario
                                 {
                                     Id = Convert.ToInt32(reader["id"]),
@@ -257,7 +316,6 @@ namespace login
                         }
                     }
 
-                    
                     return null;
                 }
             }

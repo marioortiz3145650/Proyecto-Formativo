@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -39,6 +39,13 @@ namespace login
 
         private void BtnAgregarUsuario_Click(object sender, RoutedEventArgs e)
         {
+            if (!Session.EsAdministrador)
+            {
+                MessageBox.Show("⚠️ El módulo de gestión de usuarios es exclusivo para el Administrador.",
+                                "Acceso Denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             var dialog = new EditarUsuarioDialog(); // ✅ Modo creación (sin nombre de usuario)
             dialog.Owner = Window.GetWindow(this);
 
@@ -77,6 +84,13 @@ namespace login
 
         private void EditarUsuario_Click(object sender, RoutedEventArgs e)
         {
+            if (!Session.EsAdministrador)
+            {
+                MessageBox.Show("⚠️ El módulo de gestión de usuarios es exclusivo para el Administrador.",
+                                "Acceso Denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             var usuario = (sender as Button)?.DataContext as Usuario;
             if (usuario == null) return;
 
@@ -110,6 +124,13 @@ namespace login
 
         private void BtnEliminarUsuario_Click(object sender, RoutedEventArgs e)
         {
+            if (!Session.EsAdministrador)
+            {
+                MessageBox.Show("⚠️ El módulo de gestión de usuarios es exclusivo para el Administrador.",
+                                "Acceso Denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             var usuario = (sender as Button)?.DataContext as Usuario;
             if (usuario == null) return;
 

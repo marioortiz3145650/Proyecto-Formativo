@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
@@ -332,6 +332,13 @@ namespace login
 
         private void BtnEliminar_Click(object sender, RoutedEventArgs e)
         {
+            if (!Session.PuedeEliminar)
+            {
+                MessageBox.Show("⚠️ Los usuarios con rol Aprendiz no tienen permisos para eliminar registros. Esta función es exclusiva del Administrador.",
+                                "Acceso Denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             if ((sender as Button)?.DataContext is ProduccionModel model)
             {
                 var r = MessageBox.Show("¿Eliminar este registro?", "Confirmar",

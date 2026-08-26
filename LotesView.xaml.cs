@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
@@ -57,14 +57,15 @@ namespace login
 
         private void ActualizarEstadisticas()
         {
-            
-                txtGalponesActivos.Text = lotes.Count(l => l.Activo).ToString();
-                txtTotalGallinas.Text = lotes.Where(l => l.Activo).Sum(l => l.TotalGallinas).ToString("N0");
-                txtLotesInactivos.Text = lotes.Count(l => !l.Activo).ToString();
-                txtProduccionHoy.Text = dashboardService.ObtenerProduccionHoy().ToString("N0");
+            txtGalponesActivos.Text = lotes.Count(l => l.Activo).ToString();
+            txtTotalGallinas.Text = lotes.Where(l => l.Activo).Sum(l => l.TotalGallinas).ToString("N0");
+            txtLotesInactivos.Text = lotes.Count(l => !l.Activo).ToString();
+            txtProduccionHoy.Text = dashboardService.ObtenerProduccionHoy().ToString("N0");
 
-                
-            
+            if (panelNoLotes != null)
+            {
+                panelNoLotes.Visibility = lotes.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         private void BtnAgregarLote_Click(object sender, RoutedEventArgs e)
@@ -131,6 +132,13 @@ namespace login
 
         private void BtnEliminarLote_Click(object sender, RoutedEventArgs e)
         {
+            if (!Session.PuedeEliminar)
+            {
+                MessageBox.Show("⚠️ Los usuarios con rol Aprendiz no tienen permisos para eliminar registros. Esta función es exclusiva del Administrador.",
+                                "Acceso Denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             if ((sender as Button)?.DataContext is not LoteModel modelo) return;
 
            

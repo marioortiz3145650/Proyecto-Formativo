@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -47,16 +47,23 @@ namespace login
         private void CargarLotes()
         {
             cbLote.Items.Clear();
-            cbLote.Items.Add(new ComboBoxItem { Content = "Selecciona un lote", IsEnabled = false });
 
-            // ✅ Cargar SOLO lotes ACTIVOS
-            foreach (var l in LoteService.Lotes.Where(l => l.Activo))
+            var lotesActivos = LoteService.Lotes.Where(l => l.Activo).ToList();
+            if (!lotesActivos.Any())
             {
-                cbLote.Items.Add(new ComboBoxItem
+                cbLote.Items.Add(new ComboBoxItem { Content = "⚠️ No hay lotes activos", IsEnabled = false });
+            }
+            else
+            {
+                cbLote.Items.Add(new ComboBoxItem { Content = "Selecciona un lote", IsEnabled = false });
+                foreach (var l in lotesActivos)
                 {
-                    Content = $"{l.Id} - {l.Galpon}",
-                    Tag = l.Id
-                });
+                    cbLote.Items.Add(new ComboBoxItem
+                    {
+                        Content = $"{l.Id} - {l.Galpon}",
+                        Tag = l.Id
+                    });
+                }
             }
 
             cbLote.SelectedIndex = 0;

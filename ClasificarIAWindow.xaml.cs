@@ -1,92 +1,312 @@
-﻿using OpenCvSharp;
-using OpenCvSharp.WpfExtensions;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using Tesseract;
-using System.Globalization;
-
-// Aliases para resolver ambigüedades
-using Rect = OpenCvSharp.Rect;
-using Size = OpenCvSharp.Size;
-using Point = OpenCvSharp.Point;
+using System.Windows.Media.Imaging;
 
 namespace login
 {
+    public class FeedResponse
+    {
+        public double weight { get; set; }
+        public string category { get; set; } = "N/A";
+        public bool is_simulation { get; set; }
+        public int scan_count { get; set; }
+        public int camera_index { get; set; }
+        public double volume_cm3 { get; set; }
+        public double vol_ellipsoid { get; set; }
+        public double vol_revolution { get; set; }
+        public double vol_density { get; set; }
+        public double length_mm { get; set; }
+        public double width_mm { get; set; }
+        public double px_per_mm { get; set; }
+        public string image_base64 { get; set; } = "";
+    }
+
+    public class CameraInfo
+    {
+        public int index { get; set; }
+        public string name { get; set; } = "";
+    }
+
+    public class ListCamerasResponse
+    {
+        public List<CameraInfo> cameras { get; set; } = new();
+    }
+
+    public class CategoryRangesConfig
+    {
+        public double jumbo { get; set; } = 78.0;
+        public double aaa { get; set; } = 67.0;
+        public double aa { get; set; } = 60.0;
+        public double a { get; set; } = 53.0;
+        public double b { get; set; } = 46.0;
+        public double c { get; set; } = 5.0;
+    }
+
+    public class PythonCalibrationConfig
+    {
+        public bool success { get; set; }
+        public int roi_x { get; set; }
+        public int roi_y { get; set; }
+        public int roi_w { get; set; }
+        public int roi_h { get; set; }
+        public int egg_zone_x { get; set; }
+        public int egg_zone_y { get; set; }
+        public int egg_zone_w { get; set; }
+        public int egg_zone_h { get; set; }
+        public double px_per_mm { get; set; }
+        public CategoryRangesConfig category_ranges { get; set; } = new();
+        public bool is_simulation { get; set; }
+    }
+
+    public class CameraItem
+    {
+        public int Index { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public override string ToString() => Name;
+    }
+
     public partial class ClasificarIAWindow : System.Windows.Window
     {
-        private VideoCapture _capture;
-        private Task _cameraTask;
-        private CancellationTokenSource _cts;
+        private static readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        private CancellationTokenSource? _cts;
+        private Task? _streamTask;
         private bool _isRunning;
+        private Process? _pythonProcess;
 
-        // 🔹 ROI PARA PESO (Báscula - Inferior)
-        private const int ROI_PESO_WIDTH = 140;
-        private const int ROI_PESO_HEIGHT = 65;
-        private const int ROI_PESO_MARGEN_INFERIOR = 100;
-
-        // 🔹 ROI PARA VOLUMEN (Huevo - Superior)
-        private const int ROI_VOLUMEN_WIDTH = 300;
-        private const int ROI_VOLUMEN_HEIGHT = 200;
-        private const int ROI_VOLUMEN_MARGEN_SUPERIOR = 100;
-
-        // 🔹 CALIBRACIÓN PARA CÁLCULO DE VOLUMEN
-        private const int MIN_EGG_AREA = 3000;      // 🔹 REDUCIDO para detectar mejor
-        private const int MAX_EGG_AREA = 150000;    // 🔹 AUMENTADO para flexibilidad
-        private const double PIXELS_PER_CM = 26.5;
-        private const double FACTOR_FORMA_HUEVO = 0.48;
-
-        // 🔹 ESTADO DE BLOQUEO DEL VOLUMEN
-        private bool _volumenBloqueado = false;
-        private double _pesoReferenciaBloqueo = 0.0;
-        private const double UMBRAL_BLOQUEO = 1.0;
-        private const double UMBRAL_DESBLOQUEO = 2.0;
+        // Propiedades auxiliares para resolver compatibilidad con Visual Studio Intellisense / g.cs
+        private Grid? LoadingOverlay => FindName("loadingOverlay") as Grid;
+        private TextBlock? TxtLoadingStatus => FindName("txtLoadingStatus") as TextBlock;
 
         // Contadores
         private int _countJumbo = 0, _countAAA = 0, _countAA = 0, _countA = 0, _countB = 0, _countC = 0;
-
-        // Lógica de Peso
-        private double _ultimoPesoConfirmadoUI = 0.0;
-        private int _lecturasEstables = 0;
-
-        // 🔹 Lógica de Volumen
-        private double _volumenActual = 0.0;
-        private int _framesSinDetectar = 0;  // 🔹 Contador para fallback
+        private double _ultimoPeso = 0.0;
+        private double _ultimoVolumen = 0.0;
+        private double _ultimoLargoMm = 0.0;
+        private string _ultimaCategoria = "N/A";
+        private CategoryRangesConfig _categoryRanges = new CategoryRangesConfig();
 
         public ClasificarIAWindow()
         {
             InitializeComponent();
-            CargarConfiguracionInicial();
+            Loaded += ClasificarIAWindow_Loaded;
+            KeyDown += ClasificarIAWindow_KeyDown;
         }
 
-        private void CargarConfiguracionInicial()
+        private async void ClasificarIAWindow_Loaded(object sender, RoutedEventArgs e)
         {
             try
             {
-                for (int i = 0; i < 3; i++)
+                await EnsurePythonServiceRunningAsync();
+                await CargarConfiguracionInicialAsync();
+                await CargarCalibracionPythonAsync();
+
+                // Auto-Iniciar la transmisión de cámara al cargar la ventana
+                BtnIniciarCamara_Click(sender, e);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"❌ Error al inicializar ventana IA: {ex.Message}");
+            }
+        }
+
+        private async Task<bool> IsPythonServerActiveAsync()
+        {
+            try
+            {
+                using var testClient = new HttpClient { Timeout = TimeSpan.FromSeconds(1.5) };
+                var resp = await testClient.GetAsync("http://127.0.0.1:5000/status");
+                return resp.IsSuccessStatusCode;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private async Task EnsurePythonServiceRunningAsync()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (LoadingOverlay != null) LoadingOverlay.Visibility = Visibility.Visible;
+                if (TxtLoadingStatus != null) TxtLoadingStatus.Text = "Conectando con el sistema de visión...";
+            });
+
+            if (await IsPythonServerActiveAsync())
+            {
+                Dispatcher.Invoke(() =>
                 {
-                    using (var test = new VideoCapture(i))
+                    txtEstadoRegistro.Text = "✅ Sistema listo";
+                    if (LoadingOverlay != null) LoadingOverlay.Visibility = Visibility.Collapsed;
+                });
+                return;
+            }
+
+            try
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    if (TxtLoadingStatus != null) TxtLoadingStatus.Text = "Iniciando cámara y sensores...";
+                    txtEstadoRegistro.Text = "⏳ Preparando cámara...";
+                });
+
+                KillExistingPythonProcesses();
+                await Task.Delay(500);
+
+                Dispatcher.Invoke(() =>
+                {
+                    if (TxtLoadingStatus != null) TxtLoadingStatus.Text = "Cargando componentes de clasificación...";
+                    txtEstadoRegistro.Text = "⏳ Cargando sistema...";
+                });
+
+                string currentDir = AppDomain.CurrentDomain.BaseDirectory;
+                string scriptPath = Path.Combine(currentDir, "weight_detector.py");
+
+                if (!File.Exists(scriptPath))
+                {
+                    scriptPath = Path.Combine(Directory.GetCurrentDirectory(), "weight_detector.py");
+                }
+
+                if (!File.Exists(scriptPath))
+                {
+                    scriptPath = Path.Combine(Directory.GetCurrentDirectory(), "login", "weight_detector.py");
+                }
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "python",
+                    Arguments = $"\"{scriptPath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = Path.GetDirectoryName(scriptPath) ?? currentDir
+                };
+
+                try
+                {
+                    _pythonProcess = Process.Start(psi);
+                }
+                catch
+                {
+                    try
                     {
-                        if (test.IsOpened())
+                        psi.FileName = "py";
+                        _pythonProcess = Process.Start(psi);
+                    }
+                    catch
+                    {
+                        psi.FileName = "python3";
+                        _pythonProcess = Process.Start(psi);
+                    }
+                }
+
+                if (_pythonProcess != null)
+                {
+                    _pythonProcess.OutputDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Debug.WriteLine($"[Python OUT] {e.Data}"); };
+                    _pythonProcess.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Debug.WriteLine($"[Python ERR] {e.Data}"); };
+                    _pythonProcess.BeginOutputReadLine();
+                    _pythonProcess.BeginErrorReadLine();
+                }
+
+                for (int i = 1; i <= 60; i++)
+                {
+                    if (await IsPythonServerActiveAsync())
+                    {
+                        Dispatcher.Invoke(() =>
                         {
-                            cmbCameras.Items.Add(new { Index = i, Name = $"Cámara {i}" });
-                            test.Release();
+                            txtEstadoRegistro.Text = "✅ Sistema listo";
+                            if (LoadingOverlay != null) LoadingOverlay.Visibility = Visibility.Collapsed;
+                        });
+                        return;
+                    }
+                    await Task.Delay(150);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"❌ Error servicio Python: {ex.Message}");
+                Dispatcher.Invoke(() =>
+                {
+                    if (TxtLoadingStatus != null) TxtLoadingStatus.Text = "⚠️ No se pudo conectar la cámara automáticamente. Verifique la conexión.";
+                    txtEstadoRegistro.Text = "⚠️ Verifique la conexión de la cámara";
+                });
+            }
+
+            Dispatcher.Invoke(() =>
+            {
+                if (LoadingOverlay != null) LoadingOverlay.Visibility = Visibility.Collapsed;
+            });
+        }
+
+        private void KillExistingPythonProcesses()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = "-Command \"Stop-Process -Name python -Force -ErrorAction SilentlyContinue\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    proc?.WaitForExit(2000);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"⚠️ Error al matar procesos de Python: {ex.Message}");
+            }
+        }
+
+        private async Task CargarConfiguracionInicialAsync()
+        {
+            try
+            {
+                cmbCameras.Items.Clear();
+
+                if (!await IsPythonServerActiveAsync()) return;
+
+                var response = await _httpClient.GetAsync("http://127.0.0.1:5000/list_cameras");
+                if (response.IsSuccessStatusCode)
+                {
+                    string json = await response.Content.ReadAsStringAsync();
+                    var listResp = JsonSerializer.Deserialize<ListCamerasResponse>(json);
+                    if (listResp?.cameras != null && listResp.cameras.Count > 0)
+                    {
+                        foreach (var cam in listResp.cameras)
+                        {
+                            cmbCameras.Items.Add(new CameraItem { Index = cam.index, Name = $"{cam.name} (Índice {cam.index})" });
                         }
                     }
                 }
-                if (cmbCameras.Items.Count > 0) cmbCameras.SelectedIndex = 0;
+
+                if (cmbCameras.Items.Count == 0)
+                {
+                    cmbCameras.Items.Add(new CameraItem { Index = 0, Name = "Cámara 0 (Predeterminada)" });
+                    cmbCameras.Items.Add(new CameraItem { Index = 1, Name = "Cámara 1" });
+                }
+
+                cmbCameras.SelectedIndex = 0;
                 CargarLotesActivosEnComboBox();
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"❌ Error: {ex.Message}");
-                cmbLotes.Items.Add(new ComboBoxItem { Content = "Lote 001 - Galpón Norte", Tag = 1 });
-                cmbLotes.SelectedIndex = 0;
+                Debug.WriteLine($"❌ Error al cargar cámaras: {ex.Message}");
+                cmbCameras.Items.Add(new CameraItem { Index = 0, Name = "Cámara 0" });
+                cmbCameras.SelectedIndex = 0;
+                CargarLotesActivosEnComboBox();
             }
         }
 
@@ -143,30 +363,26 @@ namespace login
             }
         }
 
-        private void BtnIniciarCamara_Click(object sender, RoutedEventArgs e)
+        private async void BtnIniciarCamara_Click(object sender, RoutedEventArgs e)
         {
-            if (cmbCameras.SelectedItem == null)
+            int camIndex = 0;
+            if (cmbCameras.SelectedItem is CameraItem camItem)
             {
-                MessageBox.Show("Seleccione una cámara", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                camIndex = camItem.Index;
             }
-
-            int camIndex = (cmbCameras.SelectedItem as dynamic)?.Index ?? 0;
 
             try
             {
-                LibrearRecursosCamara();
-                _capture = new VideoCapture(camIndex);
+                txtEstadoRegistro.Text = "⏳ Conectando con servidor de cámara...";
 
-                if (!_capture.IsOpened())
+                if (!await IsPythonServerActiveAsync())
                 {
-                    MessageBox.Show($"No se pudo abrir cámara {camIndex}", "Error",
-                        MessageBoxButton.OK, MessageBoxImage.Error);
-                    return;
+                    txtEstadoRegistro.Text = "⏳ Servicio IA no detectado, iniciando servidor Python...";
+                    await EnsurePythonServiceRunningAsync();
                 }
 
-                _capture.Set(VideoCaptureProperties.FrameWidth, 1280);
-                _capture.Set(VideoCaptureProperties.FrameHeight, 720);
+                var content = new StringContent(JsonSerializer.Serialize(new { index = camIndex }), Encoding.UTF8, "application/json");
+                await _httpClient.PostAsync("http://127.0.0.1:5000/switch_camera", content);
 
                 _isRunning = true;
                 BtnIniciar.IsEnabled = false;
@@ -174,382 +390,177 @@ namespace login
                 BtnRegistrar.IsEnabled = true;
 
                 _cts = new CancellationTokenSource();
-                _cameraTask = Task.Run(() => CameraLoop(_cts.Token), _cts.Token);
+                _streamTask = Task.Run(() => StreamLoopAsync(_cts.Token));
 
-                txtEstadoRegistro.Text = "✅ Cámara Activa - Peso + Volumen";
+                txtEstadoRegistro.Text = "✅ Modelo Python IA Transmitiendo";
+            }
+            catch (HttpRequestException ex)
+            {
+                txtEstadoRegistro.Text = "⚠️ Reintentando conexión con servidor Python...";
+                await EnsurePythonServiceRunningAsync();
+                _isRunning = false;
+                BtnIniciar.IsEnabled = true;
+                BtnDetener.IsEnabled = false;
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                LibrearRecursosCamara();
+                MessageBox.Show($"Error al conectar cámara: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                _isRunning = false;
+                BtnIniciar.IsEnabled = true;
+                BtnDetener.IsEnabled = false;
             }
         }
 
-        private void CameraLoop(CancellationToken token)
+        private async Task StreamLoopAsync(CancellationToken token)
         {
-            string tessDataPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tessdata");
-            if (!Directory.Exists(tessDataPath) || !File.Exists(Path.Combine(tessDataPath, "spa.traineddata")))
+            using var loopClient = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+
+            while (!token.IsCancellationRequested && _isRunning)
             {
-                Dispatcher.Invoke(() =>
+                try
                 {
-                    txtEstadoRegistro.Text = "❌ Error Tesseract";
-                    MessageBox.Show("No se encuentra spa.traineddata", "Error",
-                        MessageBoxButton.OK, MessageBoxImage.Error);
-                });
-                return;
-            }
+                    string json = await loopClient.GetStringAsync("http://127.0.0.1:5000/feed", token);
+                    var feed = JsonSerializer.Deserialize<FeedResponse>(json);
 
-            TesseractEngine engine = null;
-            Mat frame = null;
-
-            try
-            {
-                engine = new TesseractEngine(tessDataPath, "spa", EngineMode.Default);
-                engine.SetVariable("tessedit_char_whitelist", "0123456789.");
-                frame = new Mat();
-
-                while (!token.IsCancellationRequested && _isRunning)
-                {
-                    try
+                    if (feed != null)
                     {
-                        if (_capture == null || !_capture.IsOpened()) break;
-
-                        bool ok = _capture.Read(frame);
-                        if (!ok || frame == null || frame.Empty()) { Thread.Sleep(50); continue; }
-
-                        // ========================================
-                        // 🔹 ROI 1: PESO (Inferior - Báscula) 🟢
-                        // ========================================
-                        int pesoX = (frame.Width - ROI_PESO_WIDTH) / 2;
-                        int pesoY = frame.Height - ROI_PESO_HEIGHT - ROI_PESO_MARGEN_INFERIOR;
-                        int pesoW = Math.Min(ROI_PESO_WIDTH, frame.Width - Math.Max(0, pesoX));
-                        int pesoH = Math.Min(ROI_PESO_HEIGHT, frame.Height - Math.Max(0, pesoY));
-                        int pesoSafeX = Math.Max(0, pesoX);
-                        int pesoSafeY = Math.Max(0, pesoY);
-
-                        double resultadoOCR = _ultimoPesoConfirmadoUI;
-                        try
+                        byte[]? imageBytes = null;
+                        if (!string.IsNullOrEmpty(feed.image_base64))
                         {
-                            if (pesoW > 10 && pesoH > 10)
+                            try
                             {
-                                Rect roiPeso = new Rect(pesoSafeX, pesoSafeY, pesoW, pesoH);
-                                resultadoOCR = ProcesarOCR(frame, roiPeso, engine);
-                                Cv2.Rectangle(frame, roiPeso, Scalar.Green, 2);
-                                Cv2.PutText(frame, $"Peso: {resultadoOCR:F1}g",
-                                    new Point(pesoSafeX, pesoSafeY - 10),
-                                    HersheyFonts.HersheySimplex, 0.7, Scalar.Green, 2);
+                                imageBytes = Convert.FromBase64String(feed.image_base64);
                             }
-                        }
-                        catch (Exception ex) { Debug.WriteLine($"Error OCR: {ex.Message}"); }
-
-                        // ========================================
-                        // 🔹 ROI 2: VOLUMEN (Superior - Huevo) 🔵
-                        // SISTEMA HÍBRIDO: Visual + Fallback por peso
-                        // ========================================
-                        double volumenDetectado = 0.0;
-                        bool deteccionVisualExitosa = false;
-
-                        try
-                        {
-                            int volSearchX = (frame.Width - ROI_VOLUMEN_WIDTH) / 2;
-                            int volSearchY = ROI_VOLUMEN_MARGEN_SUPERIOR;
-                            int volSearchW = Math.Min(ROI_VOLUMEN_WIDTH, frame.Width - Math.Max(0, volSearchX));
-                            int volSearchH = Math.Min(ROI_VOLUMEN_HEIGHT, frame.Height - Math.Max(0, volSearchY));
-                            int volSafeX = Math.Max(0, volSearchX);
-                            int volSafeY = Math.Max(0, volSearchY);
-
-                            if (volSearchW > 20 && volSearchH > 20)
-                            {
-                                Rect searchArea = new Rect(volSafeX, volSafeY, volSearchW, volSearchH);
-
-                                // 🔹 Intentar detección visual
-                                volumenDetectado = DetectarVolumenConElipse(frame, searchArea, out deteccionVisualExitosa);
-
-                                // 🔹 Si falla la detección visual por varios frames, usar peso como fallback
-                                if (!deteccionVisualExitosa)
-                                {
-                                    _framesSinDetectar++;
-                                    if (_framesSinDetectar >= 10) // ~0.3 segundos sin detectar
-                                    {
-                                        // Usar peso como volumen de respaldo (1g ≈ 1cm³)
-                                        if (_ultimoPesoConfirmadoUI > 20.0 && _ultimoPesoConfirmadoUI < 150.0)
-                                        {
-                                            volumenDetectado = _ultimoPesoConfirmadoUI;
-                                            Debug.WriteLine($"🔄 Fallback: usando peso como volumen ({volumenDetectado:F1} cm³)");
-                                        }
-                                    }
-                                }
-                                else
-                                {
-                                    _framesSinDetectar = 0; // Resetear contador si detectó
-                                }
-
-                                // 🔹 LÓGICA DE BLOQUEO/DESBLOQUEO
-                                if (_volumenBloqueado && _ultimoPesoConfirmadoUI > 0)
-                                {
-                                    double cambioPeso = Math.Abs(_ultimoPesoConfirmadoUI - _pesoReferenciaBloqueo);
-                                    if (cambioPeso >= UMBRAL_DESBLOQUEO)
-                                    {
-                                        _volumenBloqueado = false;
-                                        Debug.WriteLine($"🔓 Desbloqueado (peso cambió: {cambioPeso:F1}g)");
-                                    }
-                                }
-
-                                if (!_volumenBloqueado && volumenDetectado > 0 && _ultimoPesoConfirmadoUI > 20.0)
-                                {
-                                    double diferencia = Math.Abs(volumenDetectado - _ultimoPesoConfirmadoUI);
-
-                                    if (diferencia <= UMBRAL_BLOQUEO)
-                                    {
-                                        // ✅ Coincidencia: bloquear
-                                        _volumenActual = volumenDetectado;
-                                        _volumenBloqueado = true;
-                                        _pesoReferenciaBloqueo = _ultimoPesoConfirmadoUI;
-                                    }
-                                    else
-                                    {
-                                        // Suavizar transición
-                                        _volumenActual = _volumenActual == 0 ? volumenDetectado
-                                            : (_volumenActual * 0.7 + volumenDetectado * 0.3);
-                                    }
-                                }
-                                else if (!_volumenBloqueado && volumenDetectado > 0)
-                                {
-                                    _volumenActual = _volumenActual == 0 ? volumenDetectado
-                                        : (_volumenActual * 0.7 + volumenDetectado * 0.3);
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Debug.WriteLine($"Error volumen: {ex.Message}");
-                            // Fallback de emergencia
-                            if (_ultimoPesoConfirmadoUI > 20.0)
-                                _volumenActual = _ultimoPesoConfirmadoUI;
+                            catch { }
                         }
 
-                        // ========================================
-                        // 🔹 ACTUALIZAR UI
-                        // ========================================
                         Dispatcher.Invoke(() =>
                         {
-                            imgCamara.Source = frame.ToWriteableBitmap();
-                            txtPesoBascula.Text = $"⚖️ Peso: {resultadoOCR:F1}g";
-
-                            // 🔹 SIEMPRE mostrar un valor de volumen
-                            if (_volumenActual > 0)
+                            if (imageBytes != null && imageBytes.Length > 0)
                             {
-                                string indicador = _volumenBloqueado ? "🔒" : (_framesSinDetectar > 5 ? "⚡" : "📐");
-                                txtVolumen.Text = $"{indicador} Volumen: {_volumenActual:F1} cm³";
-                            }
-                            else if (_ultimoPesoConfirmadoUI > 0)
-                            {
-                                // Fallback visual: mostrar peso como volumen estimado
-                                txtVolumen.Text = $"⚡ Volumen: ~{_ultimoPesoConfirmadoUI:F1} cm³ (estimado)";
-                            }
-                            else
-                            {
-                                txtVolumen.Text = "📐 Volumen: Detectando...";
+                                try
+                                {
+                                    var bmp = new BitmapImage();
+                                    bmp.BeginInit();
+                                    bmp.StreamSource = new MemoryStream(imageBytes);
+                                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                                    bmp.EndInit();
+                                    bmp.Freeze();
+                                    imgCamara.Source = bmp;
+                                }
+                                catch { }
                             }
 
-                            txtCategoria.Text = $"Categoría: {ClasificarPeso(resultadoOCR)}";
+                            _ultimoPeso = feed.weight;
+                            _ultimoVolumen = feed.volume_cm3;
+                            _ultimoLargoMm = feed.length_mm;
+                            _ultimaCategoria = feed.category;
+
+                            txtPesoBascula.Text = $"⚖️ Peso: {feed.weight:F1}g";
+                            txtCategoria.Text = $"Categoría: {feed.category}";
+                            txtVolElipsoide.Text = $"{feed.vol_ellipsoid:F1} cm³";
+                            txtVolRevolucion.Text = $"{feed.vol_revolution:F1} cm³";
+                            txtVolDensidad.Text = $"{feed.vol_density:F1} cm³";
+                            txtVolumen.Text = $"{feed.volume_cm3:F1} cm³";
+                            lblCalibLargoDetectado.Text = $"{feed.length_mm:F1} mm ({feed.px_per_mm:F2} px/mm)";
                         });
+                    }
 
-                        Thread.Sleep(30);
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"Error bucle: {ex.Message}");
-                        Thread.Sleep(100);
-                    }
+                    await Task.Delay(16, token);
+                }
+                catch (OperationCanceledException) { break; }
+                catch (HttpRequestException)
+                {
+                    // Esperar a que el servidor de Python se reconecte en segundo plano
+                    await Task.Delay(300, token);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Error en stream loop principal: {ex.Message}");
+                    await Task.Delay(200, token);
                 }
             }
-            catch (OperationCanceledException) { }
+        }
+
+        private void ClasificarIAWindow_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Space)
+            {
+                e.Handled = true;
+                if (BtnRegistrar.IsEnabled)
+                {
+                    BtnRegistrar_Click(BtnRegistrar, new RoutedEventArgs());
+                }
+            }
+        }
+
+        private async void MostrarToastNotification(string tipoHuevo)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(tipoHuevo) || tipoHuevo == "N/A") tipoHuevo = "AA";
+                txtToastMessage.Text = $"Registro exitoso de huevo {tipoHuevo}";
+                toastNotification.Visibility = Visibility.Visible;
+
+                var fadeIn = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180));
+                toastNotification.BeginAnimation(OpacityProperty, fadeIn);
+
+                await Task.Delay(2000);
+
+                var fadeOut = new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(250));
+                fadeOut.Completed += (s, e) => toastNotification.Visibility = Visibility.Collapsed;
+                toastNotification.BeginAnimation(OpacityProperty, fadeOut);
+            }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Error grave: {ex}");
-                Dispatcher.Invoke(() =>
-                {
-                    txtEstadoRegistro.Text = $"❌ Error: {ex.Message}";
-                    MessageBox.Show($"Error:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                });
-            }
-            finally
-            {
-                engine?.Dispose();
-                frame?.Dispose();
-                LibrearRecursosCamara();
-
-                Dispatcher.Invoke(() =>
-                {
-                    BtnIniciar.IsEnabled = true;
-                    BtnDetener.IsEnabled = false;
-                    BtnRegistrar.IsEnabled = false;
-                    _isRunning = false;
-                    txtEstadoRegistro.Text = "⏹ Detenido";
-                    imgCamara.Source = null;
-                });
+                Debug.WriteLine($"Error al mostrar toast: {ex.Message}");
             }
         }
 
-        /// <summary>
-        /// Detecta el huevo y calcula volumen.
-        /// Retorna 0.0 si no detecta, pero establece deteccionVisualExitosa = false para fallback.
-        /// </summary>
-        private double DetectarVolumenConElipse(Mat frame, Rect searchArea, out bool deteccionExitosa)
+        private async void BtnRegistrar_Click(object sender, RoutedEventArgs e)
         {
-            deteccionExitosa = false;
-
-            if (frame == null || frame.Empty()) return 0.0;
-
-            Mat hsv = null, mask = null, cleaned = null;
-
             try
             {
-                using (Mat searchMat = new Mat(frame, searchArea))
+                var response = await _httpClient.PostAsync("http://127.0.0.1:5000/register", new StringContent("{}", Encoding.UTF8, "application/json"));
+                if (response.IsSuccessStatusCode)
                 {
-                    hsv = new Mat(); mask = new Mat(); cleaned = new Mat();
-
-                    // 1. Segmentación de color - RANGO MÁS FLEXIBLE
-                    Cv2.CvtColor(searchMat, hsv, ColorConversionCodes.BGR2HSV);
-                    Scalar lower = new Scalar(0, 0, 140);    // 🔹 Más bajo para detectar huevos oscuros
-                    Scalar upper = new Scalar(180, 100, 255); // 🔹 Más alto para tolerar brillos
-                    Cv2.InRange(hsv, lower, upper, mask);
-
-                    // 2. Limpieza morfológica más agresiva
-                    var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(7, 7)); // 🔹 Kernel más grande
-                    Cv2.MorphologyEx(mask, cleaned, MorphTypes.Open, kernel);
-                    Cv2.MorphologyEx(cleaned, cleaned, MorphTypes.Close, kernel);
-
-                    // 3. Encontrar contornos
-                    Cv2.FindContours(cleaned, out Point[][] contours, out _,
-                        RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-
-                    if (contours.Length == 0) return 0.0;
-
-                    // 4. Buscar el mejor contorno - VALIDACIÓN MÁS FLEXIBLE
-                    var eggContour = contours
-                        .Where(c => c != null && c.Length > 4) // 🔹 Mínimo 4 puntos
-                        .Where(c => { double a = Cv2.ContourArea(c); return a >= MIN_EGG_AREA && a <= MAX_EGG_AREA; })
-                        .OrderByDescending(c => Cv2.ContourArea(c))
-                        .FirstOrDefault();
-
-                    if (eggContour == null) return 0.0;
-
-                    // 5. Ajustar Elipse
-                    RotatedRect ellipse = Cv2.FitEllipse(eggContour);
-                    double majorAxis = Math.Max(ellipse.Size.Width, ellipse.Size.Height);
-                    double minorAxis = Math.Min(ellipse.Size.Width, ellipse.Size.Height);
-
-                    // 🔹 Validación más permisiva
-                    if (majorAxis < 15 || minorAxis < 10) return 0.0;
-
-                    // 6. Cálculo de volumen
-                    double largoCm = majorAxis / PIXELS_PER_CM;
-                    double anchoCm = minorAxis / PIXELS_PER_CM;
-                    double volumen = FACTOR_FORMA_HUEVO * largoCm * (anchoCm * anchoCm);
-
-                    // 🔹 Validación de rango más amplia
-                    if (volumen < 5 || volumen > 200) return 0.0;
-
-                    // 7. Dibujar resultados
-                    var center = new Point(
-                        (int)(ellipse.Center.X + searchArea.X),
-                        (int)(ellipse.Center.Y + searchArea.Y));
-
-                    var ellipseSizeInt = new Size(
-                        (int)Math.Round(ellipse.Size.Width),
-                        (int)Math.Round(ellipse.Size.Height));
-
-                    Cv2.Ellipse(frame, center, ellipseSizeInt, ellipse.Angle, 0, 360, Scalar.Blue, 2);
-
-                    // Indicador visual
-                    string textoVol = _volumenBloqueado ? $"🔒 {volumen:F1}" : $"📐 {volumen:F1}";
-                    Scalar color = _volumenBloqueado ? Scalar.Green : Scalar.Cyan;
-
-                    Cv2.PutText(frame, $"{textoVol} cm³",
-                        new Point(center.X - 40, center.Y - 20),
-                        HersheyFonts.HersheySimplex, 0.65, color, 2);
-
-                    deteccionExitosa = true; // ✅ Detección exitosa
-                    return Math.Round(volumen, 1);
+                    IncrementarContadoresPorCategoria(_ultimaCategoria);
+                    txtEstadoRegistro.Text = $"✅ Huevo Registrado: {_ultimoPeso:F1}g ({_ultimaCategoria})";
+                    MostrarToastNotification(_ultimaCategoria);
                 }
-            }
-            catch (Exception ex) { Debug.WriteLine($"Error Vol: {ex.Message}"); return 0.0; }
-            finally { hsv?.Dispose(); mask?.Dispose(); cleaned?.Dispose(); }
-        }
-
-        private double ProcesarOCR(Mat frame, Rect roi, TesseractEngine engine)
-        {
-            if (frame == null || engine == null) return _ultimoPesoConfirmadoUI;
-
-            Mat subMat = null, gray = null, thresh = null, dilated = null;
-
-            try
-            {
-                if (roi.X < 0 || roi.Y < 0 || roi.X + roi.Width > frame.Width || roi.Y + roi.Height > frame.Height)
-                    return _ultimoPesoConfirmadoUI;
-
-                subMat = new Mat(frame, roi);
-                gray = new Mat();
-                thresh = new Mat();
-                dilated = new Mat();
-
-                Cv2.CvtColor(subMat, gray, ColorConversionCodes.BGR2GRAY);
-                Cv2.GaussianBlur(gray, gray, new Size(3, 3), 0);
-                Cv2.Threshold(gray, thresh, 0, 255, ThresholdTypes.BinaryInv | ThresholdTypes.Otsu);
-
-                var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(2, 2));
-                Cv2.Dilate(thresh, dilated, kernel);
-
-                var bytes = dilated.ToBytes(".png");
-                using (var pix = Pix.LoadFromMemory(bytes))
-                using (var page = engine.Process(pix, PageSegMode.SingleLine))
+                else
                 {
-                    string rawText = page.GetText()?.Trim() ?? "";
-                    string cleanText = new string(rawText.Where(c => char.IsDigit(c) || c == '.').ToArray());
-
-                    if (double.TryParse(cleanText, NumberStyles.Any, CultureInfo.InvariantCulture, out double rawPeso))
+                    if (_ultimoPeso > 0)
                     {
-                        if (rawPeso > 200.0 || rawPeso < 5.0) return _ultimoPesoConfirmadoUI;
-
-                        if (Math.Abs(rawPeso - _ultimoPesoConfirmadoUI) < 0.3)
-                            _lecturasEstables++;
-                        else
-                        {
-                            _ultimoPesoConfirmadoUI = rawPeso;
-                            _lecturasEstables = 0;
-                        }
-
-                        if (_lecturasEstables >= 2) return rawPeso;
+                        string cat = ClasificarPesoLocal(_ultimoPeso);
+                        IncrementarContadoresPorCategoria(cat);
+                        txtEstadoRegistro.Text = $"✅ Registrado: {_ultimoPeso:F1}g ({cat})";
+                        MostrarToastNotification(cat);
+                    }
+                    else
+                    {
+                        MessageBox.Show("Coloque un huevo en la báscula o ajuste el peso en simulación.", "Atención", MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
                 }
             }
-            catch (Exception ex) { Debug.WriteLine($"Error OCR: {ex.Message}"); }
-            finally { subMat?.Dispose(); gray?.Dispose(); thresh?.Dispose(); dilated?.Dispose(); }
-
-            return _ultimoPesoConfirmadoUI;
-        }
-
-        private static string ClasificarPeso(double p)
-        {
-            if (p >= 78.0) return "Jumbo";
-            if (p >= 67.0) return "AAA";
-            if (p >= 60.0) return "AA";
-            if (p >= 53.0) return "A";
-            if (p >= 46.0) return "B";
-            if (p > 5.0) return "C";
-            return "---";
-        }
-
-        private void BtnRegistrar_Click(object sender, RoutedEventArgs e)
-        {
-            string cat = ClasificarPeso(_ultimoPesoConfirmadoUI);
-            if (cat == "---") return;
-
-            switch (cat)
+            catch (Exception ex)
             {
-                case "Jumbo": _countJumbo++; txtJumbo.Text = $"🥚 Jumbo: {_countJumbo}"; break;
+                Debug.WriteLine($"Error al registrar: {ex.Message}");
+                if (_ultimoPeso > 0)
+                {
+                    string cat = ClasificarPesoLocal(_ultimoPeso);
+                    IncrementarContadoresPorCategoria(cat);
+                    txtEstadoRegistro.Text = $"✅ Registrado: {_ultimoPeso:F1}g ({cat})";
+                    MostrarToastNotification(cat);
+                }
+            }
+        }
+
+        private void IncrementarContadoresPorCategoria(string cat)
+        {
+            switch (cat.ToUpper())
+            {
+                case "JUMBO": _countJumbo++; txtJumbo.Text = $"🥚 Jumbo: {_countJumbo}"; break;
                 case "AAA": _countAAA++; txtAAA.Text = $"🥚 AAA: {_countAAA}"; break;
                 case "AA": _countAA++; txtAA.Text = $"🥚 AA: {_countAA}"; break;
                 case "A": _countA++; txtA.Text = $"🥚 A: {_countA}"; break;
@@ -558,14 +569,18 @@ namespace login
             }
 
             int total = _countJumbo + _countAAA + _countAA + _countA + _countB + _countC;
-            txtTotal.Text = $"📦 TOTAL: {total}";
+            txtTotal.Text = $"📦 Total: {total}";
+        }
 
-            // Resetear para nuevo huevo
-            _volumenBloqueado = false;
-            _volumenActual = 0.0;
-            _framesSinDetectar = 0;
-
-            txtEstadoRegistro.Text = $"✅ Registrado!";
+        private string ClasificarPesoLocal(double p)
+        {
+            if (p >= _categoryRanges.jumbo) return "Jumbo";
+            if (p >= _categoryRanges.aaa) return "AAA";
+            if (p >= _categoryRanges.aa) return "AA";
+            if (p >= _categoryRanges.a) return "A";
+            if (p >= _categoryRanges.b) return "B";
+            if (p > _categoryRanges.c) return "C";
+            return "---";
         }
 
         private void BtnGuardarTodo_Click(object sender, RoutedEventArgs e)
@@ -583,7 +598,7 @@ namespace login
 
                 if (idLote <= 0)
                 {
-                    MessageBox.Show("⚠️ Seleccione un lote", "Advertencia",
+                    MessageBox.Show("⚠️ Seleccione un lote válido", "Advertencia",
                         MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -603,20 +618,20 @@ namespace login
 
                 ProduccionService.GuardarProduccion(prod);
 
-                string resumen = $"✅ GUARDADO\n━━━━━━━━\n" +
+                string resumen = $"✅ GUARDADO CON ÉXITO\n━━━━━━━━━━━━━━━━━━━━\n" +
                                $"Lote: {textoLote}\n" +
-                               $"Peso: {_ultimoPesoConfirmadoUI:F1}g | Vol: {_volumenActual:F1} cm³\n" +
-                               $"━━━━━━━━\n" +
-                               $"J:{_countJumbo} AAA:{_countAAA} AA:{_countAA}\n" +
-                               $"A:{_countA} B:{_countB} C:{_countC}\n" +
-                               $"━━━━━━━━\n" +
-                               $"TOTAL: {prod.TotalHuevos}\nID BD: {prod.Id}";
+                               $"Último Peso: {_ultimoPeso:F1}g | Vol: {_ultimoVolumen:F1} cm³\n" +
+                               $"━━━━━━━━━━━━━━━━━━━━\n" +
+                               $"Jumbo: {_countJumbo} | AAA: {_countAAA} | AA: {_countAA}\n" +
+                               $"A: {_countA} | B: {_countB} | C: {_countC}\n" +
+                               $"━━━━━━━━━━━━━━━━━━━━\n" +
+                               $"TOTAL HUEVOS: {prod.TotalHuevos}";
 
-                MessageBox.Show(resumen, "✅ Guardado", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(resumen, "✅ Guardado en Base de Datos", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"❌ Error BD: {ex.Message}", "Error",
+                MessageBox.Show($"❌ Error guardando en Base de Datos: {ex.Message}", "Error BD",
                     MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -625,24 +640,232 @@ namespace login
         {
             _isRunning = false;
             _cts?.Cancel();
-            if (_cameraTask != null) await Task.WhenAny(_cameraTask, Task.Delay(5000));
-            LibrearRecursosCamara();
+            if (_streamTask != null) await Task.WhenAny(_streamTask, Task.Delay(2000));
             _cts?.Dispose();
             _cts = null;
+
+            try
+            {
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+                await client.PostAsync("http://127.0.0.1:5000/release_camera", new StringContent("{}", Encoding.UTF8, "application/json"));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"⚠️ Error al notificar liberación de cámara: {ex.Message}");
+            }
+
+            BtnIniciar.IsEnabled = true;
+            BtnDetener.IsEnabled = false;
+            BtnRegistrar.IsEnabled = false;
+            txtEstadoRegistro.Text = "⏹ Detenido y Cámara Liberada";
+            imgCamara.Source = null;
         }
 
-        private void LibrearRecursosCamara()
+        // ==========================================
+        // 🔹 GESTIÓN COMPLETA DE CALIBRACIÓN PYTHON IA
+        // ==========================================
+
+        private async Task CargarCalibracionPythonAsync()
         {
-            try { _capture?.Release(); _capture?.Dispose(); } catch { }
-            _capture = null;
+            try
+            {
+                var response = await _httpClient.GetAsync("http://127.0.0.1:5000/get_config");
+                if (response.IsSuccessStatusCode)
+                {
+                    string json = await response.Content.ReadAsStringAsync();
+                    var config = JsonSerializer.Deserialize<PythonCalibrationConfig>(json);
+                    if (config != null)
+                    {
+                        Dispatcher.Invoke(() =>
+                        {
+                            numRoiX.Text = config.roi_x.ToString();
+                            numRoiY.Text = config.roi_y.ToString();
+                            numRoiW.Text = config.roi_w.ToString();
+                            numRoiH.Text = config.roi_h.ToString();
+
+                            numEggX.Text = config.egg_zone_x.ToString();
+                            numEggY.Text = config.egg_zone_y.ToString();
+                            numEggW.Text = config.egg_zone_w.ToString();
+                            numEggH.Text = config.egg_zone_h.ToString();
+
+                            txtPxPerMm.Text = config.px_per_mm.ToString("F2");
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"❌ Error al cargar calibración Python: {ex.Message}");
+            }
+        }
+
+        private async void BtnGuardarCalibracion_Click(object sender, RoutedEventArgs e)
+        {
+            await GuardarCalibracionPythonAsync();
+        }
+
+        private async Task GuardarCalibracionPythonAsync()
+        {
+            try
+            {
+                int.TryParse(numRoiX.Text, out int rx);
+                int.TryParse(numRoiY.Text, out int ry);
+                int.TryParse(numRoiW.Text, out int rw);
+                int.TryParse(numRoiH.Text, out int rh);
+
+                int.TryParse(numEggX.Text, out int ex);
+                int.TryParse(numEggY.Text, out int ey);
+                int.TryParse(numEggW.Text, out int ew);
+                int.TryParse(numEggH.Text, out int eh);
+
+                double.TryParse(txtPxPerMm.Text.Replace(',', '.'), out double pxmm);
+
+                var payload = new
+                {
+                    roi_x = rx,
+                    roi_y = ry,
+                    roi_w = rw,
+                    roi_h = rh,
+                    egg_zone_x = ex,
+                    egg_zone_y = ey,
+                    egg_zone_w = ew,
+                    egg_zone_h = eh,
+                    px_per_mm = pxmm > 0 ? pxmm : 2.65
+                };
+
+                string json = JsonSerializer.Serialize(payload);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var response = await _httpClient.PostAsync("http://127.0.0.1:5000/update_config", content);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    txtEstadoRegistro.Text = "✅ Calibración Python guardada";
+                    MessageBox.Show("✅ Calibración de Python guardada exitosamente y sincronizada con roi_config.json", "Éxito", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    MessageBox.Show("⚠️ No se pudo guardar la calibración en el servidor Python.", "Advertencia", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"❌ Error al guardar calibración: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void BtnCargarCalibracion_Click(object sender, RoutedEventArgs e)
+        {
+            await CargarCalibracionPythonAsync();
+            MessageBox.Show("🔄 Calibración recargada desde el servidor Python.", "Información", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private async void BtnRestablecerCalibracion_Click(object sender, RoutedEventArgs e)
+        {
+            var res = MessageBox.Show("¿Está seguro de restablecer todos los valores de calibración a los valores predeterminados de fábrica?", "Confirmar Restablecimiento", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (res == MessageBoxResult.Yes)
+            {
+                try
+                {
+                    var content = new StringContent("{}", Encoding.UTF8, "application/json");
+                    var response = await _httpClient.PostAsync("http://127.0.0.1:5000/reset_config", content);
+                    if (response.IsSuccessStatusCode)
+                    {
+                        await CargarCalibracionPythonAsync();
+                        txtEstadoRegistro.Text = "↩️ Calibración restablecida por defecto";
+                        MessageBox.Show("✅ Calibración restablecida a valores por defecto de fábrica.", "Éxito", MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"❌ Error restableciendo calibración: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
+        // --- MOVIMIENTO Y TAMAÑO ENCUADRE LCD (OCR) ---
+        private async void BtnMoveRoiUp_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "up" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnMoveRoiDown_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "down" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnMoveRoiLeft_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "left" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnMoveRoiRight_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "right" }); await CargarCalibracionPythonAsync(); }
+
+        private async void BtnRoiExpandW_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "expand_w" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnRoiShrinkW_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "shrink_w" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnRoiExpandH_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "expand_h" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnRoiShrinkH_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_roi", new { direction = "shrink_h" }); await CargarCalibracionPythonAsync(); }
+
+        // --- MOVIMIENTO Y TAMAÑO ZONA HUEVO ---
+        private async void BtnMoveEggUp_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "up" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnMoveEggDown_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "down" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnMoveEggLeft_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "left" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnMoveEggRight_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "right" }); await CargarCalibracionPythonAsync(); }
+
+        private async void BtnEggExpandW_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "expand_w" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnEggShrinkW_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "shrink_w" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnEggExpandH_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "expand_h" }); await CargarCalibracionPythonAsync(); }
+        private async void BtnEggShrinkH_Click(object sender, RoutedEventArgs e) { await PostJsonAsync("http://127.0.0.1:5000/move_egg_zone", new { direction = "shrink_h" }); await CargarCalibracionPythonAsync(); }
+
+        // --- CALIBRACIÓN DE ESCALA (PX / MM) ---
+        private void BtnCalcularPxPerMm_Click(object sender, RoutedEventArgs e)
+        {
+            if (double.TryParse(txtCalibRealMm.Text.Replace(',', '.'), out double realMm) && realMm > 0)
+            {
+                if (_ultimoLargoMm > 0)
+                {
+                    double.TryParse(txtPxPerMm.Text.Replace(',', '.'), out double pxPerMmActual);
+                    if (pxPerMmActual <= 0) pxPerMmActual = 2.65;
+                    double largoPx = _ultimoLargoMm * pxPerMmActual;
+                    double nuevoPxPerMm = Math.Round(largoPx / realMm, 3);
+                    txtPxPerMm.Text = nuevoPxPerMm.ToString("F2");
+                    MessageBox.Show($"📐 Nuevo factor calculado: {nuevoPxPerMm:F3} px/mm (Basado en largo detectado de {largoPx:F1} px para {realMm} mm).\nHaga clic en 'Guardar' para aplicar a Python.", "Calibración de Escala", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    MessageBox.Show("⚠️ Coloque un huevo en la zona de detección para leer el largo en píxeles antes de calcular la escala.", "Atención", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+        }
+
+        private async Task PostJsonAsync(string url, object body)
+        {
+            try
+            {
+                string json = JsonSerializer.Serialize(body);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                await _httpClient.PostAsync(url, content);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Error enviando comando a {url}: {ex.Message}");
+            }
         }
 
         protected override void OnClosed(EventArgs e)
         {
             _isRunning = false;
             _cts?.Cancel();
-            LibrearRecursosCamara();
             _cts?.Dispose();
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(1.5) };
+                    await client.PostAsync("http://127.0.0.1:5000/shutdown", new StringContent("{}", Encoding.UTF8, "application/json"));
+                }
+                catch { }
+            });
+
+            try
+            {
+                if (_pythonProcess != null && !_pythonProcess.HasExited)
+                {
+                    _pythonProcess.Kill();
+                }
+            }
+            catch { }
+
+            KillExistingPythonProcesses();
+
             base.OnClosed(e);
         }
     }

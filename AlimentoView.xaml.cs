@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
@@ -424,6 +424,13 @@ namespace login
 
         private void BtnEliminarAlimento_Click(object sender, RoutedEventArgs e)
         {
+            if (!Session.PuedeEliminar)
+            {
+                MessageBox.Show("⚠️ Los usuarios con rol Aprendiz no tienen permisos para eliminar registros. Esta función es exclusiva del Administrador.",
+                                "Acceso Denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             var alimento = (sender as Button)?.DataContext as Alimento;
             if (alimento == null) return;
 
@@ -516,6 +523,13 @@ namespace login
 
         private void BtnEliminarConsumo_Click(object sender, RoutedEventArgs e)
         {
+            if (!Session.PuedeEliminar)
+            {
+                MessageBox.Show("⚠️ Los usuarios con rol Aprendiz no tienen permisos para eliminar registros. Esta función es exclusiva del Administrador.",
+                                "Acceso Denegado", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             var consumo = (sender as Button)?.DataContext as ConsumoModel;
             if (consumo == null) return;
 
@@ -565,6 +579,12 @@ namespace login
                         MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
+        }
+
+        public void OcultarBotonesAccion()
+        {
+            if (BtnAgregarAlimento != null) BtnAgregarAlimento.Visibility = Visibility.Collapsed;
+            if (BtnRegistrarConsumo != null) BtnRegistrarConsumo.Visibility = Visibility.Collapsed;
         }
     }
 }

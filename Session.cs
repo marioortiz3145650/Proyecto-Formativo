@@ -1,4 +1,4 @@
-﻿// Session.cs
+// Session.cs
 namespace login
 {
     public static class Session
@@ -9,7 +9,7 @@ namespace login
         public static bool EsAprendiz => UsuarioActual?.Rol == "Aprendiz";
         public static bool EsVisitante => UsuarioActual?.Rol == "Visitante";
 
-
+        public static bool PuedeEliminar => EsAdministrador;
         public static bool EsSoloLectura => EsVisitante;
     }
 }

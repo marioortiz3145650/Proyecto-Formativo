@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -16,6 +16,29 @@ namespace login
 
             lblMensaje.Visibility = Visibility.Visible;
             lblMensaje.Opacity = 1;
+
+            this.Loaded += (s, e) =>
+            {
+                var workingArea = SystemParameters.WorkArea;
+                this.Left = workingArea.Left;
+                this.Top = workingArea.Top;
+                this.Width = workingArea.Width;
+                this.Height = workingArea.Height;
+            };
+
+            // ✅ Vincular eventos para controlar la visibilidad del watermark de la contraseña
+            txtPassword.PasswordChanged += (s, e) => ActualizarWatermarkPassword();
+            txtPasswordVisible.TextChanged += (s, e) => ActualizarWatermarkPassword();
+        }
+
+        private void ActualizarWatermarkPassword()
+        {
+            if (watermarkPassword != null)
+            {
+                watermarkPassword.Visibility = (txtPassword.Password.Length > 0 || txtPasswordVisible.Text.Length > 0)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
         }
 
         private void btnLogin_Click(object sender, RoutedEventArgs e)
@@ -133,6 +156,56 @@ namespace login
                 e.Handled = true;
             }
             base.OnKeyDown(e);
+        }
+
+        // ✅ Ventana sin bordes arrastrable
+        private void Window_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton == System.Windows.Input.MouseButton.Left)
+            {
+                this.DragMove();
+            }
+        }
+
+        // ✅ Control de ventana: Minimizar
+        private void btnMinimizar_Click(object sender, RoutedEventArgs e)
+        {
+            this.WindowState = WindowState.Minimized;
+        }
+
+        // ✅ Control de ventana: Cerrar
+        private void btnCerrar_Click(object sender, RoutedEventArgs e)
+        {
+            this.Close();
+        }
+
+        // ✅ Ingreso como Visitante (Modo de lectura)
+        private void btnVisitante_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var visitorUser = new Usuario
+                {
+                    Id = 0,
+                    Nombre = "Visitante",
+                    NombreUsuario = "visitante",
+                    Rol = "Visitante",
+                    Email = "visitante@layinghens.com",
+                    Fecha = DateTime.Now
+                };
+
+                Session.UsuarioActual = visitorUser;
+
+                var menu = new MenuPrincipalWindow(visitorUser);
+                menu.Show();
+                this.Close();
+            }
+            catch (Exception ex)
+            {
+                lblMensaje.Text = $"❌ Error: {ex.Message}";
+                lblMensaje.Visibility = Visibility.Visible;
+                lblMensaje.Foreground = Brushes.Red;
+            }
         }
     }
 }

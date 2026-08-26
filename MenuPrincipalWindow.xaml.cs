@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -53,18 +53,20 @@ namespace login
         
         private void ConfigurarPermisosSegunRol()
         {
-            // ✅ Si es Visitante O Aprendiz, restringir acceso
             if (_usuarioActual != null && (_usuarioActual.Rol == "Visitante" || _usuarioActual.Rol == "Aprendiz"))
             {
-                // Ocultar botón de Usuarios
+                // Ocultar botón de Usuarios (exclusivo para Administrador)
                 var btnUsuarios = FindName("BtnUsuarios") as Button;
                 if (btnUsuarios != null)
                 {
                     btnUsuarios.Visibility = Visibility.Collapsed;
                 }
 
-                // Ocultar botones de acción en todas las vistas
-                OcultarBotonesEnVistas();
+                // Si es Visitante (solo lectura), ocultar todos los botones de creación/edición
+                if (Session.EsSoloLectura)
+                {
+                    OcultarBotonesEnVistas();
+                }
             }
         }
 
@@ -158,30 +160,14 @@ namespace login
         private void BtnAlimento_Click(object sender, RoutedEventArgs e)
         {
             CerrarSubmenus();
-
-            if (PanelAlimentoSubmenu.Visibility == Visibility.Collapsed)
-            {
-                PanelAlimentoSubmenu.Visibility = Visibility.Visible;
-                RotateAlimento.BeginAnimation(RotateTransform.AngleProperty,
-                    new DoubleAnimation(180, TimeSpan.FromMilliseconds(200)));
-            }
-            else
-            {
-                PanelAlimentoSubmenu.Visibility = Visibility.Collapsed;
-                RotateAlimento.BeginAnimation(RotateTransform.AngleProperty,
-                    new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
-            }
-        }
-
-        private void BtnAlimentosLista_Click(object sender, RoutedEventArgs e)
-        {
             TitleHeader.Text = "🍎 Alimentos";
             CargarAlimento();
-            ResaltarBotonActivo("AlimentosLista");
+            ResaltarBotonActivo("Alimento");
         }
 
         private void BtnInventario_Click(object sender, RoutedEventArgs e)
         {
+            CerrarSubmenus();
             TitleHeader.Text = "📦 Reportes";
             CargarInventario();
             ResaltarBotonActivo("Inventario");
@@ -206,11 +192,7 @@ namespace login
         private void CerrarSubmenus()
         {
             PanelLotesSubmenu.Visibility = Visibility.Collapsed;
-            PanelAlimentoSubmenu.Visibility = Visibility.Collapsed;
-
             RotateLotes.BeginAnimation(RotateTransform.AngleProperty,
-                new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
-            RotateAlimento.BeginAnimation(RotateTransform.AngleProperty,
                 new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
         }
 

@@ -118,17 +118,17 @@ CREATE TABLE IF NOT EXISTS tratamientos (
 -- DATOS INICIALES (USUARIOS POR DEFECTO)
 -- ========================================
 
--- ✅ Usuario Administrador
+-- ✅ Usuario Administrador (Contraseña por defecto: 1234 -> SHA256)
 INSERT OR IGNORE INTO usuarios (nombre, nombre_usuario, password, rol, email)
-VALUES ('Administrador', 'admin', '1234', 'Administrador', 'admin@empresa.com');
+VALUES ('Administrador', 'admin', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'Administrador', 'admin@empresa.com');
 
--- ✅ Usuario Aprendiz
+-- ✅ Usuario Aprendiz (Contraseña por defecto: 1234 -> SHA256)
 INSERT OR IGNORE INTO usuarios (nombre, nombre_usuario, password, rol, email)
-VALUES ('Aprendiz', 'aprendiz', '1234', 'Aprendiz', 'aprendiz@empresa.com');
+VALUES ('Aprendiz', 'aprendiz', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'Aprendiz', 'aprendiz@empresa.com');
 
--- ✅ Usuario Visitante
+-- ✅ Usuario Visitante (Contraseña por defecto: 1234 -> SHA256)
 INSERT OR IGNORE INTO usuarios (nombre, nombre_usuario, password, rol, email)
-VALUES ('Visitante', 'visitante', '1234', 'Visitante', 'visitante@empresa.com');
+VALUES ('Visitante', 'visitante', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'Visitante', 'visitante@empresa.com');
 
 -- ========================================
 -- SCRIPT PARA ACTUALIZAR DATOS EXISTENTES
