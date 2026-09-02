@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace login
 {
@@ -20,5 +20,9 @@ namespace login
         public int TotalHuevos { get; set; }
         public int HuevosBuenos { get; set; }
         public int HuevosRotos { get; set; }
+
+        // Auditoria
+        public int? UsuarioId { get; set; }
+        public string UsuarioNombre { get; set; } = string.Empty;
     }
 }

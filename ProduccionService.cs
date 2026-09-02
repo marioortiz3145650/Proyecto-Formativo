@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.ObjectModel;
 using Microsoft.Data.Sqlite;
 
@@ -22,18 +22,21 @@ namespace login
                     // ✅ SIN AS - Usar nombres reales de columnas
                     cmd.CommandText = @"
                         SELECT 
-                            id,
-                            fecha,
-                            lote,
-                            jumbo,
-                            aaa,
-                            aa,
-                            a,
-                            b,
-                            c,
-                            cantidad_huevos
-                        FROM produccion 
-                        ORDER BY fecha DESC";
+                            p.id,
+                            p.fecha,
+                            p.lote,
+                            p.jumbo,
+                            p.aaa,
+                            p.aa,
+                            p.a,
+                            p.b,
+                            p.c,
+                            p.cantidad_huevos,
+                            p.usuario_id,
+                            u.nombre_usuario
+                        FROM produccion p
+                        LEFT JOIN usuarios u ON p.usuario_id = u.id
+                        ORDER BY p.fecha DESC";
 
                     using (var reader = cmd.ExecuteReader())
                     {
@@ -69,7 +72,13 @@ namespace login
                                     : Convert.ToInt32(reader["c"]),
                                 TotalHuevos = reader["cantidad_huevos"] == DBNull.Value
                                     ? 0
-                                    : Convert.ToInt32(reader["cantidad_huevos"])
+                                    : Convert.ToInt32(reader["cantidad_huevos"]),
+                                UsuarioId = reader["usuario_id"] == DBNull.Value
+                                    ? null
+                                    : Convert.ToInt32(reader["usuario_id"]),
+                                UsuarioNombre = reader["nombre_usuario"] == DBNull.Value
+                                    ? "Sistema"
+                                    : reader["nombre_usuario"].ToString()
                             };
 
                             
@@ -114,7 +123,8 @@ namespace login
                         a = @A,
                         b = @B,
                         c = @C,
-                        cantidad_huevos = @CantidadHuevos
+                        cantidad_huevos = @CantidadHuevos,
+                        usuario_id = @UsuarioId
                     WHERE id = @Id";
 
                         cmd.Parameters.AddWithValue("@Id", prod.Id);
@@ -127,6 +137,7 @@ namespace login
                         cmd.Parameters.AddWithValue("@B", prod.B);
                         cmd.Parameters.AddWithValue("@C", prod.C);
                         cmd.Parameters.AddWithValue("@CantidadHuevos", prod.TotalHuevos); // ✅ Usar el calculado
+                        cmd.Parameters.AddWithValue("@UsuarioId", Session.UsuarioActual?.Id ?? (object)DBNull.Value);
 
                         var rowsAffected = cmd.ExecuteNonQuery();
                         
@@ -135,8 +146,8 @@ namespace login
                     {
                         // ✅ INSERT
                         cmd.CommandText = @"
-                    INSERT INTO produccion (fecha, lote, jumbo, aaa, aa, a, b, c, cantidad_huevos)
-                    VALUES (@Fecha, @Lote, @Jumbo, @AAA, @AA, @A, @B, @C, @CantidadHuevos)";
+                    INSERT INTO produccion (fecha, lote, jumbo, aaa, aa, a, b, c, cantidad_huevos, usuario_id)
+                    VALUES (@Fecha, @Lote, @Jumbo, @AAA, @AA, @A, @B, @C, @CantidadHuevos, @UsuarioId)";
 
                         cmd.Parameters.AddWithValue("@Fecha", prod.Fecha.ToString("yyyy-MM-dd"));
                         cmd.Parameters.AddWithValue("@Lote", prod.Lote ?? (object)DBNull.Value);
@@ -147,14 +158,121 @@ namespace login
                         cmd.Parameters.AddWithValue("@B", prod.B);
                         cmd.Parameters.AddWithValue("@C", prod.C);
                         cmd.Parameters.AddWithValue("@CantidadHuevos", prod.TotalHuevos); // ✅ Usar el calculado
+                        cmd.Parameters.AddWithValue("@UsuarioId", Session.UsuarioActual?.Id ?? (object)DBNull.Value);
 
                         cmd.ExecuteNonQuery();
 
                         // ✅ Obtener ID generado
                         cmd.CommandText = "SELECT last_insert_rowid()";
                         prod.Id = Convert.ToInt32(cmd.ExecuteScalar());
+                    }
+                }
+            }
+        }
 
-                        
+        // ✅ Registrar o actualizar incremento de 1 huevo en la producción del día actual para un lote
+        public static void RegistrarOActualizarProduccionDelDia(string loteNombre, string categoria)
+        {
+            if (string.IsNullOrWhiteSpace(loteNombre)) return;
+
+            string hoyStr = DateTime.Today.ToString("yyyy-MM-dd");
+
+            using (var conn = DatabaseConnection.GetConnection())
+            {
+                conn.Open();
+
+                using (var cmd = conn.CreateCommand())
+                {
+                    // 1. Buscar registro del mismo lote y la misma fecha (yyyy-MM-dd)
+                    cmd.CommandText = @"
+                        SELECT id, jumbo, aaa, aa, a, b, c, cantidad_huevos 
+                        FROM produccion 
+                        WHERE (lote = @Lote OR lote = @LoteNombre)
+                          AND date(fecha) = date(@Fecha)";
+
+                    cmd.Parameters.AddWithValue("@Lote", loteNombre);
+                    cmd.Parameters.AddWithValue("@LoteNombre", loteNombre);
+                    cmd.Parameters.AddWithValue("@Fecha", hoyStr);
+
+                    int existingId = 0;
+                    int j = 0, aaa = 0, aa = 0, a = 0, b = 0, c = 0;
+
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        if (reader.Read())
+                        {
+                            existingId = Convert.ToInt32(reader["id"]);
+                            j = reader["jumbo"] == DBNull.Value ? 0 : Convert.ToInt32(reader["jumbo"]);
+                            aaa = reader["aaa"] == DBNull.Value ? 0 : Convert.ToInt32(reader["aaa"]);
+                            aa = reader["aa"] == DBNull.Value ? 0 : Convert.ToInt32(reader["aa"]);
+                            a = reader["a"] == DBNull.Value ? 0 : Convert.ToInt32(reader["a"]);
+                            b = reader["b"] == DBNull.Value ? 0 : Convert.ToInt32(reader["b"]);
+                            c = reader["c"] == DBNull.Value ? 0 : Convert.ToInt32(reader["c"]);
+                        }
+                    }
+
+                    // Incrementar el contador correspondiente a la categoría clasificada
+                    switch (categoria.ToUpper().Trim())
+                    {
+                        case "JUMBO": j++; break;
+                        case "AAA": aaa++; break;
+                        case "AA": aa++; break;
+                        case "A": a++; break;
+                        case "B": b++; break;
+                        case "C": c++; break;
+                        default: a++; break;
+                    }
+
+                    int total = j + aaa + aa + a + b + c;
+
+                    cmd.Parameters.Clear();
+
+                    if (existingId > 0)
+                    {
+                        // UPDATE en la fecha actual
+                        cmd.CommandText = @"
+                            UPDATE produccion SET 
+                                jumbo = @Jumbo,
+                                aaa = @AAA,
+                                aa = @AA,
+                                a = @A,
+                                b = @B,
+                                c = @C,
+                                cantidad_huevos = @Total,
+                                usuario_id = @UsuarioId
+                            WHERE id = @Id";
+
+                        cmd.Parameters.AddWithValue("@Id", existingId);
+                        cmd.Parameters.AddWithValue("@Jumbo", j);
+                        cmd.Parameters.AddWithValue("@AAA", aaa);
+                        cmd.Parameters.AddWithValue("@AA", aa);
+                        cmd.Parameters.AddWithValue("@A", a);
+                        cmd.Parameters.AddWithValue("@B", b);
+                        cmd.Parameters.AddWithValue("@C", c);
+                        cmd.Parameters.AddWithValue("@Total", total);
+                        cmd.Parameters.AddWithValue("@UsuarioId", Session.UsuarioActual?.Id ?? (object)DBNull.Value);
+
+                        cmd.ExecuteNonQuery();
+                    }
+                    else
+                    {
+                        // INSERT en la fecha actual
+                        cmd.CommandText = @"
+                            INSERT INTO produccion (fecha, lote, jumbo, aaa, aa, a, b, c, cantidad_huevos, usuario_id)
+                            VALUES (@Fecha, @Lote, @Jumbo, @AAA, @AA, @A, @B, @C, @Total, @UsuarioId)";
+
+                        cmd.Parameters.AddWithValue("@Fecha", hoyStr);
+                        cmd.Parameters.AddWithValue("@Lote", loteNombre);
+                        cmd.Parameters.AddWithValue("@Jumbo", j);
+                        cmd.Parameters.AddWithValue("@AAA", aaa);
+                        cmd.Parameters.AddWithValue("@AA", aa);
+                        cmd.Parameters.AddWithValue("@A", a);
+                        cmd.Parameters.AddWithValue("@B", b);
+                        cmd.Parameters.AddWithValue("@C", c);
+                        cmd.Parameters.AddWithValue("@Total", total);
+                        cmd.Parameters.AddWithValue("@UsuarioId", Session.UsuarioActual?.Id ?? (object)DBNull.Value);
+
+                        cmd.ExecuteNonQuery();
                     }
                 }
             }
@@ -201,19 +319,22 @@ namespace login
                 {
                     cmd.CommandText = @"
                         SELECT 
-                            id,
-                            fecha,
-                            lote,
-                            jumbo,
-                            aaa,
-                            aa,
-                            a,
-                            b,
-                            c,
-                            cantidad_huevos
-                        FROM produccion 
-                        WHERE date(fecha) = @Fecha
-                        ORDER BY fecha DESC";
+                            p.id,
+                            p.fecha,
+                            p.lote,
+                            p.jumbo,
+                            p.aaa,
+                            p.aa,
+                            p.a,
+                            p.b,
+                            p.c,
+                            p.cantidad_huevos,
+                            p.usuario_id,
+                            u.nombre_usuario
+                        FROM produccion p
+                        LEFT JOIN usuarios u ON p.usuario_id = u.id
+                        WHERE date(p.fecha) = @Fecha
+                        ORDER BY p.fecha DESC";
 
                     cmd.Parameters.AddWithValue("@Fecha", fecha.ToString("yyyy-MM-dd"));
 
@@ -232,7 +353,9 @@ namespace login
                                 A = Convert.ToInt32(reader["a"]),
                                 B = Convert.ToInt32(reader["b"]),
                                 C = Convert.ToInt32(reader["c"]),
-                                TotalHuevos = Convert.ToInt32(reader["cantidad_huevos"])
+                                TotalHuevos = Convert.ToInt32(reader["cantidad_huevos"]),
+                                UsuarioId = reader["usuario_id"] == DBNull.Value ? null : Convert.ToInt32(reader["usuario_id"]),
+                                UsuarioNombre = reader["nombre_usuario"] == DBNull.Value ? "Sistema" : reader["nombre_usuario"].ToString()
                             };
 
                             lista.Add(prod);

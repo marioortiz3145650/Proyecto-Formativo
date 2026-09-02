@@ -1,205 +1,410 @@
-﻿<UserControl x:Class="login.ProduccionView"
-             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:login"
-             Background="White">
-
-    <Grid Margin="20">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-
-        <!-- ENCABEZADO -->
-        <Grid Grid.Row="0" Margin="0 0 0 20">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                <!-- Botón Clasificar con IA -->
-                <Button x:Name="BtnAgregar" 
-                        Margin="0 0 10 0"
-                        Click="BtnClasificarIA_Click">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource GlobalSecondaryButtonStyle}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Source={x:Static local:Session.EsSoloLectura}}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="📷 " FontSize="16" VerticalAlignment="Center"/>
-                        <TextBlock Text="Clasificar con IA" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-
-                <!-- Botón Registrar Producción -->
-                <Button x:Name="BtnAgregarP" 
-                        Click="BtnRegistrarProduccion_Click">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource GlobalAddButtonStyle}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Source={x:Static local:Session.EsSoloLectura}}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text=" " FontSize="18" VerticalAlignment="Center" FontWeight="Bold"/>
-                        <TextBlock Text="Registrar Producción" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-            </StackPanel>
-        </Grid>
-
-        <!-- SEGMENT CONTROL -->
-        <Border Grid.Row="1" Background="#E8E8E8" CornerRadius="22" Padding="4" Margin="0 0 0 20">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-
-                <Button x:Name="BtnDiaSegment" Grid.Column="0" 
-                        Content="Día" 
-                        Style="{StaticResource GlobalActiveFilterButtonStyle}"
-                        Click="BtnDia_Click"/>
-
-                <Button x:Name="BtnMesSegment" Grid.Column="1" 
-                        Content="Mes" 
-                        Style="{StaticResource GlobalFilterButtonStyle}"
-                        Click="BtnMes_Click"/>
-
-                <Button x:Name="BtnAnoSegment" Grid.Column="2" 
-                        Content="Año" 
-                        Style="{StaticResource GlobalFilterButtonStyle}"
-                        Click="BtnAno_Click"/>
-            </Grid>
-        </Border>
-
-        <!-- FILTROS -->
-        <StackPanel x:Name="PanelFiltros" 
-                    Grid.Row="2" 
-                    Orientation="Horizontal" 
-                    HorizontalAlignment="Center" 
-                    Margin="0 0 0 20"/>
-
-        <!-- TARJETAS -->
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0 0 0 20">
-            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="Jumbo" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="txtTJumbo" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
-                </StackPanel>
-            </Border>
-
-            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="AAA" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="txtTAAA" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
-                </StackPanel>
-            </Border>
-
-            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="AA" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="txtTAA" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
-                </StackPanel>
-            </Border>
-
-            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="A" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="txtTA" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
-                </StackPanel>
-            </Border>
-
-            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="B" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="txtTB" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
-                </StackPanel>
-            </Border>
-
-            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="C" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="txtTC" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
-                </StackPanel>
-            </Border>
-        </StackPanel>
-
-        <!-- TABLA CON SCROLL SUAVE -->
-        <Border Grid.Row="4" BorderBrush="#E8E8E8" BorderThickness="1" CornerRadius="10" Padding="15" Background="#FAFAFA">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <TextBlock x:Name="txtTituloTabla" Text="📊 Producción del Día" 
-                           FontSize="16" Foreground="#0C7A2C" FontWeight="Bold" Margin="0 0 0 12"/>
-
-                <DataGrid x:Name="miDataGrid"
-                          Grid.Row="1"
-                          AutoGenerateColumns="False"
-                          CanUserAddRows="False"
-                          HeadersVisibility="Column"
-                          RowHeight="45"
-                          GridLinesVisibility="Horizontal"
-                          HorizontalGridLinesBrush="#E8E8E8"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Auto"
-                          MaxHeight="400"
-                          IsReadOnly="True"
-                          Background="White"
-                          BorderThickness="0"
-                          ScrollViewer.CanContentScroll="True"
-                          ScrollViewer.PanningMode="VerticalOnly"
-                          ScrollViewer.IsDeferredScrollingEnabled="False">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="Fecha" Binding="{Binding Fecha, StringFormat={}{0:yyyy-MM-dd}}" Width="*" MinWidth="100"/>
-                        <DataGridTextColumn Header="Lote" Binding="{Binding Lote}" Width="1.2*" MinWidth="100"/>
-                        <DataGridTextColumn Header="Jumbo" Binding="{Binding Jumbo}" Width="*" MinWidth="60"/>
-                        <DataGridTextColumn Header="AAA" Binding="{Binding AAA}" Width="*" MinWidth="60"/>
-                        <DataGridTextColumn Header="AA" Binding="{Binding AA}" Width="*" MinWidth="60"/>
-                        <DataGridTextColumn Header="A" Binding="{Binding A}" Width="*" MinWidth="60"/>
-                        <DataGridTextColumn Header="B" Binding="{Binding B}" Width="*" MinWidth="60"/>
-                        <DataGridTextColumn Header="C" Binding="{Binding C}" Width="*" MinWidth="60"/>
-
-                        <DataGridTemplateColumn Header="Acciones" Width="120" MinWidth="100">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <!-- Botones de Acción Globales -->
-                                        <Button x:Name="BtnEditar" Style="{StaticResource GlobalEditButtonStyle}" Click="BtnEditar_Click" Margin="3"/>
-                                        <Button x:Name="BtnEliminar" Style="{StaticResource GlobalDeleteButtonStyle}" Click="BtnEliminar_Click" Margin="3"/>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                    </DataGrid.Columns>
-                </DataGrid>
-
-                <TextBlock x:Name="txtNoRecords" 
-                           Grid.Row="1"
-                           Text="📭 No hay registros para este período" 
-                           HorizontalAlignment="Center" 
-                           VerticalAlignment="Center"
-                           Foreground="Gray" 
-                           FontSize="14"
-                           FontStyle="Italic"
-                           Visibility="Collapsed"/>
-            </Grid>
-        </Border>
-    </Grid>
+﻿<UserControl x:Class="login.ProduccionView"
+
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+
+             xmlns:local="clr-namespace:login"
+
+             Background="White">
+
+
+
+    <Grid Margin="20">
+
+        <Grid.RowDefinitions>
+
+            <RowDefinition Height="Auto"/>
+
+            <RowDefinition Height="Auto"/>
+
+            <RowDefinition Height="Auto"/>
+
+            <RowDefinition Height="Auto"/>
+
+            <RowDefinition Height="*"/>
+
+        </Grid.RowDefinitions>
+
+
+
+        <!-- ENCABEZADO -->
+
+        <Grid Grid.Row="0" Margin="0 0 0 20">
+
+            <Grid.ColumnDefinitions>
+
+                <ColumnDefinition/>
+
+                <ColumnDefinition Width="Auto"/>
+
+            </Grid.ColumnDefinitions>
+
+
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+
+                <!-- Botón Clasificar con IA -->
+
+                <Button x:Name="BtnAgregar" 
+
+                        Margin="0 0 10 0"
+
+                        Click="BtnClasificarIA_Click">
+
+                    <Button.Style>
+
+                        <Style TargetType="Button" BasedOn="{StaticResource GlobalSecondaryButtonStyle}">
+
+                            <Style.Triggers>
+
+                                <DataTrigger Binding="{Binding Source={x:Static local:Session.EsSoloLectura}}" Value="True">
+
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+
+                                </DataTrigger>
+
+                            </Style.Triggers>
+
+                        </Style>
+
+                    </Button.Style>
+
+                    <StackPanel Orientation="Horizontal">
+
+                        <TextBlock Text="📷 " FontSize="16" VerticalAlignment="Center"/>
+
+                        <TextBlock Text="Clasificar con IA" VerticalAlignment="Center"/>
+
+                    </StackPanel>
+
+                </Button>
+
+
+
+                <!-- Botón Registrar Producción -->
+
+                <Button x:Name="BtnAgregarP" 
+
+                        Click="BtnRegistrarProduccion_Click">
+
+                    <Button.Style>
+
+                        <Style TargetType="Button" BasedOn="{StaticResource GlobalAddButtonStyle}">
+
+                            <Style.Triggers>
+
+                                <DataTrigger Binding="{Binding Source={x:Static local:Session.EsSoloLectura}}" Value="True">
+
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+
+                                </DataTrigger>
+
+                            </Style.Triggers>
+
+                        </Style>
+
+                    </Button.Style>
+
+                    <StackPanel Orientation="Horizontal">
+
+                        <TextBlock Text=" " FontSize="18" VerticalAlignment="Center" FontWeight="Bold"/>
+
+                        <TextBlock Text="Registrar Producción" VerticalAlignment="Center"/>
+
+                    </StackPanel>
+
+                </Button>
+
+            </StackPanel>
+
+        </Grid>
+
+
+
+        <!-- SEGMENT CONTROL -->
+
+        <Border Grid.Row="1" Background="#E8E8E8" CornerRadius="22" Padding="4" Margin="0 0 0 20">
+
+            <Grid>
+
+                <Grid.ColumnDefinitions>
+
+                    <ColumnDefinition Width="*"/>
+
+                    <ColumnDefinition Width="*"/>
+
+                    <ColumnDefinition Width="*"/>
+
+                </Grid.ColumnDefinitions>
+
+
+
+                <Button x:Name="BtnDiaSegment" Grid.Column="0" 
+
+                        Content="Día" 
+
+                        Style="{StaticResource GlobalActiveFilterButtonStyle}"
+
+                        Click="BtnDia_Click"/>
+
+
+
+                <Button x:Name="BtnMesSegment" Grid.Column="1" 
+
+                        Content="Mes" 
+
+                        Style="{StaticResource GlobalFilterButtonStyle}"
+
+                        Click="BtnMes_Click"/>
+
+
+
+                <Button x:Name="BtnAnoSegment" Grid.Column="2" 
+
+                        Content="Año" 
+
+                        Style="{StaticResource GlobalFilterButtonStyle}"
+
+                        Click="BtnAno_Click"/>
+
+            </Grid>
+
+        </Border>
+
+
+
+        <!-- FILTROS -->
+
+        <StackPanel x:Name="PanelFiltros" 
+
+                    Grid.Row="2" 
+
+                    Orientation="Horizontal" 
+
+                    HorizontalAlignment="Center" 
+
+                    Margin="0 0 0 20"/>
+
+
+
+        <!-- TARJETAS -->
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0 0 0 20">
+
+            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
+
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+
+                    <TextBlock Text="Jumbo" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
+
+                    <TextBlock x:Name="txtTJumbo" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
+
+                </StackPanel>
+
+            </Border>
+
+
+
+            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
+
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+
+                    <TextBlock Text="AAA" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
+
+                    <TextBlock x:Name="txtTAAA" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
+
+                </StackPanel>
+
+            </Border>
+
+
+
+            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
+
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+
+                    <TextBlock Text="AA" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
+
+                    <TextBlock x:Name="txtTAA" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
+
+                </StackPanel>
+
+            </Border>
+
+
+
+            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
+
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+
+                    <TextBlock Text="A" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
+
+                    <TextBlock x:Name="txtTA" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
+
+                </StackPanel>
+
+            </Border>
+
+
+
+            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
+
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+
+                    <TextBlock Text="B" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
+
+                    <TextBlock x:Name="txtTB" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
+
+                </StackPanel>
+
+            </Border>
+
+
+
+            <Border CornerRadius="12" Padding="16,12" Margin="6" Background="#E8F5E9" BorderBrush="#0C7A2C" BorderThickness="1" MinWidth="120">
+
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+
+                    <TextBlock Text="C" FontWeight="SemiBold" Foreground="#0C7A2C" FontSize="13" HorizontalAlignment="Center"/>
+
+                    <TextBlock x:Name="txtTC" Text="0" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" Foreground="#0C7A2C"/>
+
+                </StackPanel>
+
+            </Border>
+
+        </StackPanel>
+
+
+
+        <!-- TABLA CON SCROLL SUAVE -->
+
+        <Border Grid.Row="4" BorderBrush="#E8E8E8" BorderThickness="1" CornerRadius="10" Padding="15" Background="#FAFAFA">
+
+            <Grid>
+
+                <Grid.RowDefinitions>
+
+                    <RowDefinition Height="Auto"/>
+
+                    <RowDefinition Height="*"/>
+
+                </Grid.RowDefinitions>
+
+
+
+                <TextBlock x:Name="txtTituloTabla" Text="📊 Producción del Día" 
+
+                           FontSize="16" Foreground="#0C7A2C" FontWeight="Bold" Margin="0 0 0 12"/>
+
+
+
+                <DataGrid x:Name="miDataGrid"
+
+                          Grid.Row="1"
+
+                          AutoGenerateColumns="False"
+
+                          CanUserAddRows="False"
+
+                          HeadersVisibility="Column"
+
+                          RowHeight="45"
+
+                          GridLinesVisibility="Horizontal"
+
+                          HorizontalGridLinesBrush="#E8E8E8"
+
+                          VerticalScrollBarVisibility="Auto"
+
+                          HorizontalScrollBarVisibility="Auto"
+
+                          MaxHeight="400"
+
+                          IsReadOnly="True"
+
+                          Background="White"
+
+                          BorderThickness="0"
+
+                          ScrollViewer.CanContentScroll="True"
+
+                          ScrollViewer.PanningMode="VerticalOnly"
+
+                          ScrollViewer.IsDeferredScrollingEnabled="False">
+
+                    <DataGrid.Columns>
+
+                        <DataGridTextColumn Header="Fecha" Binding="{Binding Fecha, StringFormat={}{0:yyyy-MM-dd}}" Width="*" MinWidth="100"/>
+
+                        <DataGridTextColumn Header="Lote" Binding="{Binding Lote}" Width="1.2*" MinWidth="100"/>
+
+                        <DataGridTextColumn Header="Jumbo" Binding="{Binding Jumbo}" Width="*" MinWidth="60"/>
+
+                        <DataGridTextColumn Header="AAA" Binding="{Binding AAA}" Width="*" MinWidth="60"/>
+
+                        <DataGridTextColumn Header="AA" Binding="{Binding AA}" Width="*" MinWidth="60"/>
+
+                        <DataGridTextColumn Header="A" Binding="{Binding A}" Width="*" MinWidth="60"/>
+
+                        <DataGridTextColumn Header="B" Binding="{Binding B}" Width="*" MinWidth="60"/>
+
+                        <DataGridTextColumn Header="C" Binding="{Binding C}" Width="*" MinWidth="60"/>
+
+
+
+                        <DataGridTemplateColumn Header="Acciones" Width="120" MinWidth="100">
+
+                            <DataGridTemplateColumn.CellTemplate>
+
+                                <DataTemplate>
+
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+
+                                        <!-- Botones de Acción Globales -->
+
+                                        <Button x:Name="BtnEditar" Style="{StaticResource GlobalEditButtonStyle}" Click="BtnEditar_Click" Margin="3"/>
+
+                                        <Button x:Name="BtnEliminar" Style="{StaticResource GlobalDeleteButtonStyle}" Click="BtnEliminar_Click" Margin="3"/>
+
+                                    </StackPanel>
+
+                                </DataTemplate>
+
+                            </DataGridTemplateColumn.CellTemplate>
+
+                        </DataGridTemplateColumn>
+
+                        <DataGridTextColumn Header="Registrado Por" Binding="{Binding UsuarioNombre}" IsReadOnly="True" />
+                </DataGrid.Columns>
+
+                </DataGrid>
+
+
+
+                <TextBlock x:Name="txtNoRecords" 
+
+                           Grid.Row="1"
+
+                           Text="📭 No hay registros para este período" 
+
+                           HorizontalAlignment="Center" 
+
+                           VerticalAlignment="Center"
+
+                           Foreground="Gray" 
+
+                           FontSize="14"
+
+                           FontStyle="Italic"
+
+                           Visibility="Collapsed"/>
+
+            </Grid>
+
+        </Border>
+
+    </Grid>
+
 </UserControl>

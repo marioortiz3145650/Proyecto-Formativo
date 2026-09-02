@@ -1,0 +1,22 @@
+<Window x:Class="login.DiagnosticoBasculaWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Diagnóstico de Báscula (Modo Prueba)" Height="700" Width="900"
+        WindowStartupLocation="CenterOwner" Background="#F1F5F9"
+        Loaded="Window_Loaded" Closed="Window_Closed">
+    <Grid Margin="15">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <Button x:Name="BtnProbarImagenLocal" Content="📁 Probar Imagen Local" Padding="10,5" Background="#0EA5E9" Foreground="White" FontWeight="Bold" BorderThickness="0" Cursor="Hand" Click="BtnProbarImagenLocal_Click"/>
+            <TextBlock x:Name="txtInfo" Text="En vivo: Diagnóstico Activo. Las cajas verdes/rojas se dibujan desde Python." Margin="15,5,0,0" Foreground="#475569" FontStyle="Italic"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="Black" CornerRadius="10" ClipToBounds="True">
+            <Image x:Name="imgCamara" Stretch="None"/>
+        </Border>
+    </Grid>
+</Window>

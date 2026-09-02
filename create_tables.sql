@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS produccion (
     a INTEGER DEFAULT 0,
     b INTEGER DEFAULT 0,
     c INTEGER DEFAULT 0,
-    cantidad_huevos INTEGER DEFAULT 0
+    cantidad_huevos INTEGER DEFAULT 0,
+    usuario_id INTEGER
 );
 
 -- ✅ TRIGGER: Calcular automáticamente cantidad_huevos al INSERTAR

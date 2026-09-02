@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.Sqlite;
+using Microsoft.Data.Sqlite;
 using System;
 using System.Data;
 using System.IO;
@@ -31,25 +31,60 @@ namespace login
         // ✅ Verificar/crear base de datos
         private static void EnsureDatabaseExists()
         {
-            
-                string folder = Path.GetDirectoryName(DbPath);
+            string folder = Path.GetDirectoryName(DbPath);
 
-                if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder))
-                {
-                    Directory.CreateDirectory(folder);
-                    
-                }
+            if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
 
-                if (File.Exists(DbPath))
-                {
-                    
-                    return;
-                }
-
-               
+            if (!File.Exists(DbPath))
+            {
                 CreateEmptyDatabase();
+            }
 
-            
+            ApplyMigrations();
+        }
+
+        // ✅ Migraciones automáticas de esquema para bases de datos existentes
+        private static void ApplyMigrations()
+        {
+            try
+            {
+                using (var conn = new SqliteConnection($"Data Source={DbPath}"))
+                {
+                    conn.Open();
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        // Verificar si produccion.usuario_id existe
+                        cmd.CommandText = "PRAGMA table_info(produccion);";
+                        bool hasUsuarioId = false;
+                        using (var reader = cmd.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                string name = reader["name"]?.ToString() ?? "";
+                                if (name.Equals("usuario_id", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    hasUsuarioId = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (!hasUsuarioId)
+                        {
+                            cmd.CommandText = "ALTER TABLE produccion ADD COLUMN usuario_id INTEGER;";
+                            cmd.ExecuteNonQuery();
+                            Debug.WriteLine("[DB MIGRATION] Columna usuario_id agregada exitosamente a la tabla produccion.");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DB MIGRATION ERROR] {ex.Message}");
+            }
         }
 
         // ✅ Crear base de datos con tablas desde SQL
@@ -225,7 +260,8 @@ namespace login
                     a INTEGER DEFAULT 0,
                     b INTEGER DEFAULT 0,
                     c INTEGER DEFAULT 0,
-                    cantidad_huevos INTEGER DEFAULT 0
+                    cantidad_huevos INTEGER DEFAULT 0,
+                    usuario_id INTEGER
                 );",
 
                 @"CREATE TABLE IF NOT EXISTS muertes (

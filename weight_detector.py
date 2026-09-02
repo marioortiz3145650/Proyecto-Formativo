@@ -1,32 +1,42 @@
 import sys
 import os
+import time
 import json
-import platform
+import base64
+import threading
 import cv2
 import numpy as np
-import re
-import time
-import threading
-import queue
-import argparse
-import base64
 from datetime import datetime
-from collections import deque
 from flask import Flask, Response, jsonify, request
 
-IS_WINDOWS = platform.system() == 'Windows'
-CAP_BACKEND = cv2.CAP_DSHOW if IS_WINDOWS else cv2.CAP_V4L2
+# Asegurar path
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.append(BASE_DIR)
 
-parser = argparse.ArgumentParser(description="Detector de Peso por OCR y Cámara")
-parser.add_argument("--camera", type=int, default=0, help="Index de la cámara (0, 1, 2, etc.)")
-args = parser.parse_args()
-camera_index = args.camera
+from config.system_config import SystemConfig
+from calibration.calibration_manager import CalibrationManager
+from camera.camera_manager import CameraManager
+from vision.egg_detector import EggDetector
+from vision.egg_measurement import EggMeasurement
+from vision.volume_calculator import VolumeCalculator
+from scale.display_detector import DisplayDetector
+from scale.digit_recognizer import DigitRecognizer
+from scale.weight_reader import WeightReader
+from scale.weight_filter import WeightFilter
 
 import logging
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
 
 app = Flask(__name__)
+
+start_time = time.time()
+def log_benchmark(msg):
+    elapsed = time.time() - start_time
+    print(f"[{elapsed:.2f}s] [Python] {msg}")
+
+log_benchmark("Iniciando servicio de cámaras e IA Python")
 
 @app.after_request
 def after_request(response):
@@ -35,983 +45,509 @@ def after_request(response):
     response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
     return response
 
-current_weight = 0.0
-current_category = "N/A"
-current_volume = 0.0
-egg_length_mm = 0.0
-egg_width_mm = 0.0
-is_simulation = False
-scan_count = 0
-scanned_eggs = []
-last_scanned = None
-latest_jpeg_b64 = ""
+# Inicialización de componentes del sistema
+config = SystemConfig()
+log_benchmark("Configuración cargada")
 
-DEFAULT_CONFIG = {
-    "roi_x": 240,
-    "roi_y": 365,
-    "roi_w": 150,
-    "roi_h": 75,
-    "egg_zone_x": 160,
-    "egg_zone_y": 20,
-    "egg_zone_w": 350,
-    "egg_zone_h": 220,
-    "px_per_mm": 2.65
+calibration_mgr = CalibrationManager(config)
+log_benchmark("Calibración cargada (sin ejecuciones automáticas de recalibración)")
+
+camera_mgr = CameraManager(
+    camera_index=config.get("camera_index", 0),
+    width=config.get("camera_width", 640),
+    height=config.get("camera_height", 480)
+)
+log_benchmark("Gestor de cámara instanciado")
+
+egg_detector = EggDetector(
+    brightness=config.get("brightness", 0),
+    contrast=config.get("contrast", 1.0),
+    min_area=config.get("min_area", 300),
+    max_area=config.get("max_area", 100000)
+)
+egg_measurer = EggMeasurement(calibration_mgr)
+volume_calc = VolumeCalculator()
+log_benchmark("Detectores y calculadores de volumen instanciados")
+
+display_detector = DisplayDetector(
+    roi_x=config.get("roi_x", 240),
+    roi_y=config.get("roi_y", 365),
+    roi_w=config.get("roi_w", 150),
+    roi_h=config.get("roi_h", 75)
+)
+digit_recognizer = DigitRecognizer(config.get("pytorch_model_path"))
+if digit_recognizer.is_model_available:
+    log_benchmark("Modelo PyTorch cargado (map_location=cpu)")
+else:
+    log_benchmark("Modelo PyTorch no disponible (operando en modo alternativo OCR 7-seg)")
+
+weight_reader = WeightReader(display_detector, digit_recognizer)
+weight_filter = WeightFilter(
+    window_size=config.get("weight_window_size", 7),
+    min_confidence=config.get("min_confidence", 0.70),
+    stability_frames=config.get("stability_frames", 5)
+)
+log_benchmark("Lector de báscula y filtro de estabilidad listos")
+
+# Estado global compartido en memoria
+frame_lock = threading.Lock()
+latest_raw_frame = None
+latest_annotated_b64 = ""
+diagnostic_mode = False
+latest_diagnostic_b64 = ""
+
+calibration_mode = False
+
+current_state = {
+    "weight": 0.0,
+    "confidence_pct": 0.0,
+    "category": "N/A",
+    "stability_status": "ESPERANDO HUEVO...",
+    "is_stable": False,
+    "largo_cm": 0.0,
+    "ancho_cm": 0.0,
+    "length_mm": 0.0,
+    "width_mm": 0.0,
+    "volume_cm3": 0.0,
+    "vol_ellipsoid": 0.0,
+    "vol_revolution": 0.0,
+    "vol_density": 0.0,
+    "px_per_cm": calibration_mgr.pixels_per_cm,
+    "px_per_mm": calibration_mgr.pixels_per_cm / 10.0,
+    "model_available": digit_recognizer.is_model_available,
+    "calibration_status": calibration_mgr.status,
+    "scan_count": 0,
+    "last_scanned": None,
+    "scanned_eggs": []
 }
 
-roi_x = DEFAULT_CONFIG["roi_x"]
-roi_y = DEFAULT_CONFIG["roi_y"]
-roi_w = DEFAULT_CONFIG["roi_w"]
-roi_h = DEFAULT_CONFIG["roi_h"]
-egg_zone_x = DEFAULT_CONFIG["egg_zone_x"]
-egg_zone_y = DEFAULT_CONFIG["egg_zone_y"]
-egg_zone_w = DEFAULT_CONFIG["egg_zone_w"]
-egg_zone_h = DEFAULT_CONFIG["egg_zone_h"]
-px_per_mm = DEFAULT_CONFIG["px_per_mm"]
+locked_weight = 0.0
+last_valid_weight = 0.0
+is_locked = False
+missing_egg_counter = 0
 
-CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roi_config.json")
-
-def load_roi_config():
-    global roi_x, roi_y, roi_w, roi_h, egg_zone_x, egg_zone_y, egg_zone_w, egg_zone_h, px_per_mm
-    if os.path.exists(CONFIG_FILE):
-        try:
-            with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
-                cfg = json.load(f)
-                roi_x = cfg.get("roi_x", DEFAULT_CONFIG["roi_x"])
-                roi_y = cfg.get("roi_y", DEFAULT_CONFIG["roi_y"])
-                roi_w = cfg.get("roi_w", DEFAULT_CONFIG["roi_w"])
-                roi_h = cfg.get("roi_h", DEFAULT_CONFIG["roi_h"])
-                egg_zone_x = cfg.get("egg_zone_x", DEFAULT_CONFIG["egg_zone_x"])
-                egg_zone_y = cfg.get("egg_zone_y", DEFAULT_CONFIG["egg_zone_y"])
-                egg_zone_w = cfg.get("egg_zone_w", DEFAULT_CONFIG["egg_zone_w"])
-                egg_zone_h = cfg.get("egg_zone_h", DEFAULT_CONFIG["egg_zone_h"])
-                px_per_mm = float(cfg.get("px_per_mm", DEFAULT_CONFIG["px_per_mm"]))
-                print(f"[OK] Configuracion de calibracion cargada: LCD({roi_x},{roi_y},{roi_w},{roi_h}), Huevo({egg_zone_x},{egg_zone_y},{egg_zone_w},{egg_zone_h}), px_per_mm={px_per_mm}")
-        except Exception as e:
-            print(f"Error cargando config de calibracion: {e}")
-
-def save_roi_config():
-    try:
-        cfg = {
-            "roi_x": roi_x,
-            "roi_y": roi_y,
-            "roi_w": roi_w,
-            "roi_h": roi_h,
-            "egg_zone_x": egg_zone_x,
-            "egg_zone_y": egg_zone_y,
-            "egg_zone_w": egg_zone_w,
-            "egg_zone_h": egg_zone_h,
-            "px_per_mm": px_per_mm
-        }
-        with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-            json.dump(cfg, f, indent=2)
-    except Exception as e:
-        print(f"Error guardando config de calibracion: {e}")
-
-load_roi_config()
-
-px_per_mm = 2.65
-last_ellipse = None
-last_hull = None
-
-frame_lock = threading.Lock()
-cap_lock = threading.Lock()
-camera_frame = None
-raw_frame = None
-cap = None
-switch_camera_to = None
-
-ocr_in_q = queue.Queue(maxsize=1)
-ocr_out_q = queue.Queue(maxsize=1)
-
-easyocr_reader = None
-easyocr_loaded = False
-
-def get_easyocr_reader():
-    global easyocr_reader, easyocr_loaded
-    if not easyocr_loaded:
-        easyocr_loaded = True
-        try:
-            print("Cargando EasyOCR en segundo plano (Lazy Load)...")
-            import easyocr
-            import torch
-            torch.set_num_threads(1)
-            easyocr_reader = easyocr.Reader(['en'], gpu=False)
-            print("EasyOCR listo en segundo plano.")
-        except Exception as e:
-            print(f"Error cargando EasyOCR en subproceso: {e}")
-            easyocr_reader = None
-    return easyocr_reader
-
-def ocr_worker_process(input_q, output_q):
-    """Proceso independiente para EasyOCR cargado bajo demanda."""
-    while True:
-        try:
-            thresh_img = input_q.get()
-            if thresh_img is None:
-                break
-            reader = get_easyocr_reader()
-            if reader is not None:
-                try:
-                    results = reader.readtext(thresh_img, allowlist='0123456789.,gG')
-                except Exception:
-                    results = reader.readtext(thresh_img)
-                output_q.put(results)
-            else:
-                output_q.put([])
-        except Exception:
-            pass
-
-vol_ellipsoid = 0.0
-vol_revolution = 0.0
-vol_density = 0.0
-
-def detect_egg_volume(frame_zone, weight=0.0):
-    global px_per_mm, egg_zone_x, egg_zone_y, egg_zone_w, egg_zone_h
-    try:
-        zx = max(0, egg_zone_x)
-        zy = max(0, egg_zone_y)
-        zw = max(10, egg_zone_w)
-        zh = max(10, egg_zone_h)
-
-        h, w = frame_zone.shape[:2]
-        zx = min(zx, w - 10)
-        zy = min(zy, h - 10)
-        zw = min(zw, w - zx)
-        zh = min(zh, h - zy)
-
-        zone = frame_zone[zy:zy + zh, zx:zx + zw]
-        if zone.size == 0 or zw < 10 or zh < 10:
-            return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None
-
-        denoised = cv2.medianBlur(zone, 5)
-        hsv = cv2.cvtColor(denoised, cv2.COLOR_BGR2HSV)
-
-        # 1. Filtro Cromático Completo para cascarón de Huevo (Captura 100% del cascarón)
-        lower_brown1 = np.array([0, 15, 30])
-        upper_brown1 = np.array([32, 255, 255])
-
-        lower_brown2 = np.array([145, 15, 30])
-        upper_brown2 = np.array([180, 255, 255])
-
-        mask_b1 = cv2.inRange(hsv, lower_brown1, upper_brown1)
-        mask_b2 = cv2.inRange(hsv, lower_brown2, upper_brown2)
-        mask_egg_color = cv2.bitwise_or(mask_b1, mask_b2)
-
-        # 2. Eliminar Fondo Blanco-Verdoso (Hue 33 a 98)
-        lower_green = np.array([33, 12, 30])
-        upper_green = np.array([98, 255, 255])
-        mask_green_bg = cv2.inRange(hsv, lower_green, upper_green)
-        mask_not_green = cv2.bitwise_not(mask_green_bg)
-
-        # Combinación: Tono de cascarón Y NO fondo verde
-        mask_combined = cv2.bitwise_and(mask_egg_color, mask_not_green)
-
-        # Fallback para huevos muy claros / blancos
-        if cv2.countNonZero(mask_combined) < 80:
-            gray = cv2.cvtColor(denoised, cv2.COLOR_BGR2GRAY)
-            _, mask_gray = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-            mask_combined = cv2.bitwise_and(mask_gray, mask_not_green)
-
-        # Operación morfológica para unificar la forma solida del huevo completo
-        kernel_fill = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-        mask_closed = cv2.morphologyEx(mask_combined, cv2.MORPH_CLOSE, kernel_fill, iterations=2)
-
-        contours, _ = cv2.findContours(mask_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if not contours:
-            return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None
-
-        # Filtrar el fondo gigante: El contorno del huevo debe tener área razonable (< 85% del recuadro)
-        max_area_limit = float(zw * zh) * 0.85
-        valid_cnts = [c for c in contours if 30.0 <= cv2.contourArea(c) <= max_area_limit]
-
-        if not valid_cnts:
-            return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None
-
-        best_cnt = max(valid_cnts, key=cv2.contourArea)
-
-        # 3. FILTRO DE OPACIDAD Y MASA ORGÁNICA
-        cnt_mask = np.zeros((zh, zw), dtype=np.uint8)
-        cv2.drawContours(cnt_mask, [best_cnt], -1, 255, -1)
-        cnt_area_total = cv2.countNonZero(cnt_mask)
-
-        if cnt_area_total > 0:
-            organic_pixels = cv2.bitwise_and(cnt_mask, mask_egg_color)
-            organic_fill_ratio = float(cv2.countNonZero(organic_pixels)) / float(cnt_area_total)
-            if organic_fill_ratio < 0.35:
-                return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None
-
-        # 4. Convex Hull para capturar el huevo completo y suave
-        hull = cv2.convexHull(best_cnt)
-        if len(hull) >= 5:
-            try:
-                ellipse_local = cv2.fitEllipseDirect(hull)
-            except Exception:
-                ellipse_local = cv2.fitEllipse(hull)
-
-            (cx, cy), (d1, d2), angle = ellipse_local
-            major_axis_px = max(d1, d2)
-            minor_axis_px = min(d1, d2)
-
-            ellipse_global = ((float(cx + zx), float(cy + zy)), (float(d1), float(d2)), float(angle))
-        else:
-            rect = cv2.minAreaRect(hull)
-            (cx, cy), (w_box, h_box), angle = rect
-            major_axis_px = max(w_box, h_box)
-            minor_axis_px = min(w_box, h_box)
-            ellipse_global = ((float(cx + zx), float(cy + zy)), (float(w_box), float(h_box)), float(angle))
-
-        if px_per_mm <= 0:
-            px_per_mm = 2.65
-
-        length_mm = round(major_axis_px / px_per_mm, 1)
-        width_mm = round(minor_axis_px / px_per_mm, 1)
-
-        l_cm = length_mm / 10.0
-        w_cm = width_mm / 10.0
-
-        # 1. Método Elipsoide (Prolate Spheroid)
-        v_ellip = round((np.pi / 6.0) * l_cm * (w_cm ** 2), 1)
-
-        # 2. Método Revolución de Perfil (Fórmula Narushin / Ayres)
-        v_revol = round((0.6057 - 0.0018 * width_mm) * l_cm * (w_cm ** 2), 1)
-
-        # 3. Método Densidad (Densidad promedio del huevo ρ ≈ 1.035 g/cm³)
-        if weight > 0.0:
-            v_dens = round(weight / 1.035, 1)
-        else:
-            v_dens = v_revol
-
-        # Promedio final de las 3 methodologies
-        volume_cm3 = round((v_ellip + v_revol + v_dens) / 3.0, 1)
-
-        return length_mm, width_mm, volume_cm3, v_ellip, v_revol, v_dens, ellipse_global
-
-    except Exception as ex:
-        print(f"Error en detect_egg_volume: {ex}")
-        return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None
-
-    except Exception as ex:
-        print(f"Error en detect_egg_volume: {ex}")
-        return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, None
-
-def classify_egg(weight):
+def classify_egg_by_weight(weight):
+    if weight <= 30.0 or weight > 100.0: return "N/A"
     if weight >= 78.0: return "Jumbo"
     if weight >= 67.0: return "AAA"
     if weight >= 60.0: return "AA"
     if weight >= 53.0: return "A"
     if weight >= 46.0: return "B"
-    if weight > 0.0:   return "C"
+    if weight > 30.0:   return "C"
     return "N/A"
 
-DIGIT_PROFILES = {
-    '0': [1, 1, 1, 1, 1, 1, 0],
-    '1': [0, 1, 1, 0, 0, 0, 0],
-    '2': [1, 1, 0, 1, 1, 0, 1],
-    '3': [1, 1, 1, 1, 0, 0, 1],
-    '4': [0, 1, 1, 0, 0, 1, 1],
-    '5': [1, 0, 1, 1, 0, 1, 1],
-    '6': [1, 0, 1, 1, 1, 1, 1],
-    '7': [1, 1, 1, 0, 0, 0, 0],
-    '8': [1, 1, 1, 1, 1, 1, 1],
-    '9': [1, 1, 1, 1, 0, 1, 1]
-}
+def processing_loop():
+    """
+    Loop principal de captura y visión por computadora en tiempo real.
+    """
+    global latest_raw_frame, latest_annotated_b64, current_state
 
-def classify_7seg_digit(ratios):
-    best_digit = None
-    best_score = -1.0
-    for digit, profile in DIGIT_PROFILES.items():
-        score = 0.0
-        for r, expected in zip(ratios, profile):
-            if expected == 1:
-                score += r
-            else:
-                score += (1.0 - r)
-        if score > best_score:
-            best_score = score
-            best_digit = digit
-    if best_score >= 4.2:
-        return best_digit
-    return None
+    first_frame_logged = False
+    first_egg_logged = False
 
-def decode_7seg_single_pass(thresh, h, w):
-    try:
-        # Suave cierre morfológico para conectar segmentos sin unir dígitos vecinos
-        kernel_digit = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 4))
-        thresh_merged = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel_digit, iterations=1)
-
-        cnts, _ = cv2.findContours(thresh_merged, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        digit_cnts = []
-        for c in cnts:
-            (x, y, cw, ch) = cv2.boundingRect(c)
-            aspect = cw / float(ch)
-            if ch >= (h * 0.15) and 0.05 <= aspect <= 1.80:
-                digit_cnts.append((x, y, cw, ch, c))
-
-        if not digit_cnts:
-            return None
-
-        digit_cnts = sorted(digit_cnts, key=lambda d: d[0])
-        digits_str = ""
-        
-        # Procesar recuadros de dígitos (con división automática si 2 dígitos están pegados)
-        sub_rois = []
-        for (x, y, cw, ch, c) in digit_cnts:
-            aspect = cw / float(ch)
-            if aspect > 0.85 and cw > 20:
-                # Si el recuadro es ancho (contiene 2 dígitos pegados), dividirlo en 2 mitades
-                half_w = cw // 2
-                sub_rois.append(thresh[y:y + ch, x:x + half_w])
-                sub_rois.append(thresh[y:y + ch, x + half_w:x + cw])
-            else:
-                sub_rois.append(thresh[y:y + ch, x:x + cw])
-
-        for roi_digit in sub_rois:
-            dh, dw = roi_digit.shape[:2]
-            if dh < 8 or dw < 4:
-                continue
-
-            dW = int(dw * 0.35)
-            dH = int(dh * 0.22)
-            dHC = int(dh * 0.16)
-
-            segments = [
-                ((0, 0), (dw, dH)),                          # a
-                ((dw - dW, 0), (dw, dh // 2)),                 # b
-                ((dw - dW, dh // 2), (dw, dh)),                 # c
-                ((0, dh - dH), (dw, dh)),                      # d
-                ((0, dh // 2), (dW, dh)),                     # e
-                ((0, 0), (dW, dh // 2)),                     # f
-                ((0, (dh // 2) - (dHC // 2)), (dw, (dh // 2) + (dHC // 2))) # g
-            ]
-
-            seg_ratios = []
-            for ((xA, yA), (xB, yB)) in segments:
-                seg_crop = roi_digit[yA:yB, xA:xB]
-                if seg_crop.size == 0:
-                    seg_ratios.append(0.0)
-                    continue
-                ratio = float(cv2.countNonZero(seg_crop)) / float(seg_crop.size)
-                seg_ratios.append(ratio)
-
-            digit_val = classify_7seg_digit(seg_ratios)
-            if digit_val is not None:
-                digits_str += digit_val
-
-        if len(digits_str) >= 1:
-            val = float(digits_str)
-            # Si se leen 3 dígitos sin punto decimal (ej: 600 -> 60.0g, 584 -> 58.4g, 571 -> 57.1g)
-            if val > 200.0 and val <= 2000.0:
-                val = round(val / 10.0, 1)
-
-            if 0.0 <= val <= 200.0:
-                return val
-    except Exception:
-        pass
-    return None
-
-def detect_7segment_weight(roi):
-    """Decodificador determinista de 7 segmentos 4-pasadas (Pantallas LCD reflejantes y retroiluminadas LED)."""
-    try:
-        if roi is None or roi.size == 0:
-            return None
-        h, w = roi.shape[:2]
-        if h < 10 or w < 12:
-            return None
-
-        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if len(roi.shape) == 3 else roi
-        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(4, 4))
-        norm_gray = clahe.apply(gray)
-        blurred = cv2.GaussianBlur(norm_gray, (3, 3), 0)
-
-        # Pasada 1: Otsu Inverso (LCD Estándar: Dígitos negros en fondo claro)
-        _, thresh1 = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-        res1 = decode_7seg_single_pass(thresh1, h, w)
-        if res1 is not None:
-            return res1
-
-        # Pasada 2: Adaptativo Inverso
-        thresh2 = cv2.adaptiveThreshold(blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 13, 3)
-        res2 = decode_7seg_single_pass(thresh2, h, w)
-        if res2 is not None:
-            return res2
-
-        # Pasada 3: Otsu Normal (Pantallas Retroiluminadas LED: Dígitos claros en fondo oscuro)
-        _, thresh3 = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        res3 = decode_7seg_single_pass(thresh3, h, w)
-        if res3 is not None:
-            return res3
-
-        # Pasada 4: Adaptativo Normal
-        thresh4 = cv2.adaptiveThreshold(blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 13, 3)
-        res4 = decode_7seg_single_pass(thresh4, h, w)
-        if res4 is not None:
-            return res4
-
-    except Exception:
-        pass
-    return None
-
-def parse_weight_text(text):
-    if not text:
-        return None
-    text_clean = text.upper()
-
-    # Reemplazo exhaustivo de confusiones 7 segmentos de pantalla LCD digital
-    text_clean = text_clean.replace('O', '0').replace('D', '0').replace('Q', '0').replace('C', '0').replace('U', '0')
-    text_clean = text_clean.replace('I', '1').replace('L', '1').replace('J', '1').replace('|', '1').replace('!', '1')
-    text_clean = text_clean.replace('Z', '2')
-    text_clean = text_clean.replace('S', '5')
-    text_clean = text_clean.replace('B', '8')
-    text_clean = text_clean.replace('G', '6').replace('E', '6')
-    text_clean = text_clean.replace('A', '4')
-    text_clean = text_clean.replace('T', '7')
-
-    candidates = []
-    # 1. Buscar primero patrones con decimales (ej: 60.0, 58.4)
-    for m in re.finditer(r'(\d{1,3}[\.\,]\d{1,2})', text_clean):
-        try:
-            val = float(m.group(1).replace(',', '.'))
-            if 0.0 <= val <= 200.0:
-                candidates.append(val)
-        except ValueError:
-            pass
-
-    # 2. Buscar enteros si no se encontraron decimales (ej: 60)
-    for m in re.finditer(r'\b(\d{1,3})\b', text_clean):
-        try:
-            val = float(m.group(1))
-            if 0.0 <= val <= 200.0:
-                candidates.append(val)
-        except ValueError:
-            pass
-
-    if candidates:
-        return candidates[-1]
-
-    return None
-
-def open_camera(idx):
-    global cap
-    with cap_lock:
-        if cap is not None and cap.isOpened():
-            try: cap.release()
-            except Exception: pass
-        print(f"Intentando abrir cámara index {idx}...")
-        
-        opened = False
-        if IS_WINDOWS:
-            # Probar backend por defecto rápido primero para evitar bloqueos
-            cap = cv2.VideoCapture(idx)
-            if cap is not None and cap.isOpened():
-                opened = True
-            else:
-                cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
-                if cap is not None and cap.isOpened():
-                    opened = True
-        else:
-            cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
-            if cap is not None and cap.isOpened():
-                opened = True
-            else:
-                cap = cv2.VideoCapture(idx)
-                if cap is not None and cap.isOpened():
-                    opened = True
-
-        if opened and cap is not None and cap.isOpened():
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-            cap.set(cv2.CAP_PROP_FPS, 30)
-            print(f"Cámara {idx} abierta exitosamente.")
-            return True
-        else:
-            print(f"Error: No se pudo abrir la cámara {idx}.")
-            return False
-
-last_valid_scale_time = 0.0
-locked_scale_weight = None
-weight_history = deque(maxlen=9)
-# Contador de confirmaciones: el peso solo se bloquea cuando se repite 3 veces seguidas
-_confirm_val = None
-_confirm_count = 0
-CONFIRM_NEEDED = 3   # lecturas consecutivas necesarias para aceptar un nuevo peso
-
-def ocr_processing_thread():
-    global current_weight, current_category, raw_frame, roi_x, roi_y, roi_w, roi_h
-    global weight_history, last_valid_scale_time, locked_scale_weight, last_ellipse
-    global _confirm_val, _confirm_count
-    toggle_polarity = False
-    kernel_sharp = np.array([[0, -1, 0], [-1, 5, -1], [0, -1, 0]], dtype=np.float32)
+    # Abrir cámara en hilo secundario para no bloquear la inicialización del servidor Flask
+    threading.Thread(target=camera_mgr.open, daemon=True).start()
 
     while True:
-        time.sleep(0.3)   # 300ms — suficientemente rápido para detectar, suficientemente lento para no parpadear
-        if raw_frame is None:
+        ret, frame = camera_mgr.read_frame()
+        if frame is None:
+            time.sleep(0.01)
             continue
-        try:
-            with frame_lock:
-                img_to_process = raw_frame.copy()
 
-            h, w = img_to_process.shape[:2]
-            rx = max(0, roi_x)
-            ry = max(0, roi_y)
-            rw = min(roi_w, w - rx)
-            rh = min(roi_h, h - ry)
+        # Voltear la cámara 180 grados (arriba/abajo e izquierda/derecha)
+        frame = cv2.flip(frame, -1)
 
-            if rw <= 10 or rh <= 10:
-                continue
-
-            roi = img_to_process[ry:ry + rh, rx:rx + rw]
-            w_expected = (vol_ellipsoid * 1.035) if vol_ellipsoid > 0 else 0.0
-
-            # SI NO HAY HUEVO EN LA ZONA ROSA, RESETEAR
-            if last_ellipse is None:
-                locked_scale_weight = None
-                _confirm_val = None
-                _confirm_count = 0
-                weight_history.clear()
-                current_weight = 0.0
-                current_category = "N/A"
-                continue
-
-            # SI YA TENEMOS UN PESO BLOQUEADO, mantenerlo y no releer a menos que la báscula baje a 0
-            if locked_scale_weight is not None and locked_scale_weight >= 5.0:
-                # Solo verificar si la báscula volvió a cero (huevo retirado de la báscula)
-                val_check = detect_7segment_weight(roi)
-                if val_check is not None and val_check < 5.0:
-                    locked_scale_weight = None
-                    _confirm_val = None
-                    _confirm_count = 0
-                    weight_history.clear()
-                    current_weight = 0.0
-                    current_category = "N/A"
-                    last_valid_scale_time = time.time()
-                # De lo contrario mantener el peso congelado exacto
-                current_weight = locked_scale_weight
-                current_category = classify_egg(current_weight)
-                continue
-
-            # BUSCAR NUEVO PESO: Requerir CONFIRM_NEEDED lecturas consecutivas del mismo valor
-            val_7seg = detect_7segment_weight(roi)
-            raw_val = None
-
-            if val_7seg is not None and val_7seg >= 5.0:
-                raw_val = round(val_7seg, 1)
-            else:
-                # Fallback Tesseract OCR — modo de una línea, solo dígitos y punto decimal
-                try:
-                    import pytesseract
-                    pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
-                    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if len(roi.shape) == 3 else roi
-                    # Ampliar 3x para mejor reconocimiento
-                    gray_large = cv2.resize(gray, (0, 0), fx=3.0, fy=3.0, interpolation=cv2.INTER_CUBIC)
-                    # Nitidez y umbral adaptativo
-                    clahe = cv2.createCLAHE(clipLimit=4.0, tileGridSize=(4, 4))
-                    enhanced = clahe.apply(gray_large)
-                    _, binary = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-                    # Configuración Tesseract para dígitos de pantalla digital
-                    tess_cfg = r'--psm 7 --oem 3 -c tessedit_char_whitelist=0123456789.'
-                    tess_text = pytesseract.image_to_string(binary, config=tess_cfg).strip()
-                    parsed = parse_weight_text(tess_text)
-                    if parsed is not None and parsed >= 5.0:
-                        raw_val = round(parsed, 1)
-                    else:
-                        # Segunda pasada: imagen normal (sin invertir)
-                        tess_text2 = pytesseract.image_to_string(enhanced, config=tess_cfg).strip()
-                        parsed2 = parse_weight_text(tess_text2)
-                        if parsed2 is not None and parsed2 >= 5.0:
-                            raw_val = round(parsed2, 1)
-                except Exception:
-                    pass
-
-            # Sistema de confirmación: requiere CONFIRM_NEEDED lecturas consistentes del mismo peso
-            if raw_val is not None:
-                if _confirm_val is None or abs(raw_val - _confirm_val) > 3.0:
-                    # Nuevo valor o salto grande: reiniciar contador
-                    _confirm_val = raw_val
-                    _confirm_count = 1
-                else:
-                    _confirm_count += 1
-
-                if _confirm_count >= CONFIRM_NEEDED:
-                    # Confirmado: bloquear el peso
-                    locked_scale_weight = _confirm_val
-                    current_weight = locked_scale_weight
-                    current_category = classify_egg(current_weight)
-                    last_valid_scale_time = time.time()
-                    _confirm_val = None
-                    _confirm_count = 0
-            else:
-                # Sin lectura: si llevamos tiempo sin detectar nada, usar volumen como guía temporal (sin bloquear)
-                if locked_scale_weight is None and (time.time() - last_valid_scale_time > 4.0) and w_expected > 10.0:
-                    current_weight = round(w_expected, 1)
-                    current_category = classify_egg(current_weight)
-
-        except Exception:
-            pass
-
-def volume_processing_thread():
-    global current_volume, egg_length_mm, egg_width_mm, raw_frame, last_ellipse, current_weight
-    global vol_ellipsoid, vol_revolution, vol_density
-    print("Iniciando hilo de detección de volumen en segundo plano...")
-    while True:
-        time.sleep(0.02)
-        if raw_frame is None:
-            continue
-        try:
-            with frame_lock:
-                img_to_process = raw_frame.copy()
-            length_mm, width_mm, volume_cm3, v_ellip, v_revol, v_dens, ellipse = detect_egg_volume(img_to_process, current_weight)
-            if ellipse is not None:
-                egg_length_mm = length_mm
-                egg_width_mm = width_mm
-                current_volume = volume_cm3
-                vol_ellipsoid = v_ellip
-                vol_revolution = v_revol
-                vol_density = v_dens
-                last_ellipse = ellipse
-            else:
-                last_ellipse = None
-        except Exception:
-            pass
-
-def video_capture_loop():
-    global current_weight, current_category, camera_frame, raw_frame, roi_x, roi_y, roi_w, roi_h
-    global camera_index, switch_camera_to, cap, latest_jpeg_b64
-
-    ok = open_camera(camera_index)
-    if not ok and camera_index != 0:
-        if open_camera(0):
-            camera_index = 0
-
-    print(f"Iniciando loop de procesamiento de video para cámara {camera_index}.")
-
-    while True:
-        if switch_camera_to is not None:
-            requested = switch_camera_to
-            switch_camera_to = None
-            if requested != camera_index:
-                print(f"Cambiando de cámara {camera_index} -> {requested}")
-                open_camera(requested)
-                camera_index = requested
-
-        with cap_lock:
-            cap_ok = cap is not None and cap.isOpened()
-
-        if cap_ok:
-            with cap_lock:
-                ret, frame = cap.read()
-            if not ret or frame is None:
-                time.sleep(0.005)
-                continue
-        else:
-            frame = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.rectangle(frame, (0, 0), (640, 480), (20, 20, 20), -1)
-            cv2.putText(frame, "CAMARA NO DETECTADA", (150, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+        if not first_frame_logged:
+            log_benchmark("Primer frame capturado por la cámara")
+            first_frame_logged = True
 
         with frame_lock:
-            raw_frame = frame.copy()
-
-        # Detección ultra-rápida en línea en tiempo real (< 4ms por fotograma, Cero Lag)
-        length_mm, width_mm, volume_cm3, v_ellip, v_revol, v_dens, ellipse = detect_egg_volume(frame, current_weight)
-        if ellipse is not None:
-            egg_length_mm = length_mm
-            egg_width_mm = width_mm
-            current_volume = volume_cm3
-            vol_ellipsoid = v_ellip
-            vol_revolution = v_revol
-            vol_density = v_dens
-            last_ellipse = ellipse
-        else:
-            last_ellipse = None
+            latest_raw_frame = frame.copy()
 
         h_f, w_f = frame.shape[:2]
-        rx = max(0, roi_x)
-        ry = max(0, roi_y)
-        rw = min(roi_w, w_f - rx)
-        rh = min(roi_h, h_f - ry)
-        if rw > 10 and rh > 10:
-            roi_crop = frame[ry:ry + rh, rx:rx + rw]
-            val_7seg = detect_7segment_weight(roi_crop)
-            if val_7seg is not None:
-                w_expected = (vol_ellipsoid * 1.035) if vol_ellipsoid > 0 else 0.0
-                if w_expected > 0 and abs(val_7seg - w_expected) > 16.0:
-                    val_7seg = round(w_expected, 1)
+        # Verificar si cambió la configuración de la cámara
+        calibration_mgr.check_calibration_integrity(w_f, h_f, camera_mgr.camera_index)
 
-                if len(weight_history) > 0 and abs(val_7seg - float(np.median(list(weight_history)))) > 12.0:
-                    weight_history.clear()
-                weight_history.append(val_7seg)
-                current_weight = round(float(np.median(list(weight_history))), 1)
-                current_category = classify_egg(current_weight)
+        # 1. Recorte de la Zona del Huevo
+        ez_x = max(0, config.get("egg_zone_x", 160))
+        ez_y = max(0, config.get("egg_zone_y", 20))
+        ez_w = min(w_f - ez_x, config.get("egg_zone_w", 350))
+        ez_h = min(h_f - ez_y, config.get("egg_zone_h", 220))
+
+        if ez_w > 10 and ez_h > 10:
+            egg_crop = frame[ez_y:ez_y + ez_h, ez_x:ez_x + ez_w]
+            found, cnt, mask, hull, ellipse_or_rect = egg_detector.detect(egg_crop)
+            if found and not first_egg_logged:
+                log_benchmark("Detector inicializado: primer huevo detectado en imagen")
+                first_egg_logged = True
+        else:
+            found, cnt, mask, hull, ellipse_or_rect = False, None, None, None, None
+
+        # 2. Medición y Volumen si el huevo fue detectado
+        largo_cm, ancho_cm, vol_cm3 = 0.0, 0.0, 0.0
+        length_mm, width_mm = 0.0, 0.0
+        v_ellip, v_narushin = 0.0, 0.0
+
+        if found and cnt is not None:
+            meas = egg_measurer.measure(cnt, hull, ellipse_or_rect)
+            if meas:
+                largo_cm = meas["largo_cm"]
+                ancho_cm = meas["ancho_cm"]
+                length_mm = meas["length_mm"]
+                width_mm = meas["width_mm"]
+
+                parallax_factor = calibration_mgr.config.get("parallax_factor", 1.0)
+                v_res = volume_calc.calculate_all(mask, cnt, largo_cm, ancho_cm, calibration_mgr.pixels_per_cm, parallax_factor=parallax_factor)
+                vol_cm3 = v_res["volumen_cm3"]
+                v_ellip = v_res["volumen_elipsoide_cm3"]
+                v_narushin = v_res["volumen_narushin_cm3"]
+
+        # 3. Lectura de Báscula y Filtrado
+        scale_roi = display_detector.crop_display(frame)
+        img_quality = "N/A"
+        if scale_roi is not None and scale_roi.size > 0:
+            gray_roi = cv2.cvtColor(scale_roi, cv2.COLOR_BGR2GRAY)
+            laplacian_var = cv2.Laplacian(gray_roi, cv2.CV_64F).var()
+            mean_brightness = np.mean(gray_roi)
+            if laplacian_var < 50 or mean_brightness < 20 or mean_brightness > 230:
+                img_quality = "MALA"
+            elif laplacian_var < 100 or mean_brightness < 40 or mean_brightness > 200:
+                img_quality = "REGULAR"
             else:
-                # Respaldo Inteligente: Si el LCD no se lee en ese instante, usar la masa física 3D calculada por volumen
-                w_expected = (vol_ellipsoid * 1.035) if vol_ellipsoid > 0 else 0.0
-                if w_expected >= 10.0 and current_weight <= 0.0:
-                    current_weight = round(w_expected, 1)
-                    current_category = classify_egg(current_weight)
+                img_quality = "BUENA"
 
-        display_frame = frame.copy()
-        cv2.rectangle(display_frame, (roi_x, roi_y), (roi_x + roi_w, roi_y + roi_h), (0, 255, 0), 2)
-        cv2.putText(display_frame, "LCD OCR", (roi_x, roi_y - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+        raw_w, raw_conf, status_msg, proc_details = weight_reader.read_weight(frame)
+        if proc_details is not None:
+            proc_details["image_quality"] = img_quality
+            
+        global locked_weight, last_valid_weight, is_locked, missing_egg_counter
+        
+        has_valid_weight = (found and 30 < raw_w <= 100)
+        
+        if has_valid_weight:
+            missing_egg_counter = 0
+            last_valid_weight = raw_w
+            
+            if raw_conf >= 58.0 or is_locked:
+                if not is_locked or abs(raw_w - locked_weight) > 3.0:
+                    locked_weight = raw_w
+                    is_locked = True
+                    
+            final_weight = locked_weight if is_locked else raw_w
+            final_conf = raw_conf
+            is_stable = is_locked
+            stability_text = "ESTABLE" if is_locked else "LECTURA"
+            cat = classify_egg_by_weight(final_weight)
+        else:
+            missing_egg_counter += 1
+            if missing_egg_counter <= 15 and (is_locked or last_valid_weight > 30):
+                display_w = locked_weight if is_locked else last_valid_weight
+                final_weight = display_w
+                final_conf = 75.0 if is_locked else 50.0
+                is_stable = is_locked
+                stability_text = "ESTABLE" if is_locked else "VERIFICANDO..."
+                cat = classify_egg_by_weight(display_w)
+            else:
+                weight_filter.reset()
+                locked_weight = 0.0
+                last_valid_weight = 0.0
+                is_locked = False
+                final_weight = 0.0
+                final_conf = 0.0
+                is_stable = False
+                stability_text = "ESPERANDO HUEVO..."
+                cat = "N/A"
 
-        cv2.rectangle(display_frame, (egg_zone_x, egg_zone_y), (egg_zone_x + egg_zone_w, egg_zone_y + egg_zone_h), (255, 0, 255), 2)
-        cv2.putText(display_frame, "Zona Huevo", (egg_zone_x, egg_zone_y - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 255), 1)
+        # 4. Actualizar Estado Global
+        current_state.update({
+            "weight": final_weight,
+            "confidence_pct": final_conf,
+            "category": cat,
+            "stability_status": stability_text,
+            "is_stable": is_stable,
+            "image_quality": img_quality,
+            "largo_cm": largo_cm,
+            "ancho_cm": ancho_cm,
+            "length_mm": length_mm,
+            "width_mm": width_mm,
+            "volume_cm3": vol_cm3,
+            "vol_ellipsoid": v_ellip,
+            "vol_revolution": v_narushin,
+            "vol_density": round(final_weight / 1.035, 1) if final_weight > 0 else v_narushin,
+            "px_per_cm": calibration_mgr.pixels_per_cm,
+            "px_per_mm": calibration_mgr.pixels_per_cm / 10.0,
+            "calibration_status": calibration_mgr.status,
+            "model_available": digit_recognizer.is_model_available
+        })
 
-        if last_ellipse is not None:
-            cv2.ellipse(display_frame, last_ellipse, (255, 255, 0), 2)
+        # 5. Generar Visualización con Overlay
+        display = frame.copy()
 
-        weight_text = f"{current_weight:.1f} g ({current_category})"
-        text_size = cv2.getTextSize(weight_text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)[0]
-        text_w = text_size[0]
-        cv2.rectangle(display_frame, (630 - text_w - 15, 10), (630, 45), (0, 0, 0), -1)
-        cv2.putText(display_frame, weight_text, (630 - text_w - 8, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        # Dibujar recuadro de la zona del huevo
+        cv2.rectangle(display, (ez_x, ez_y), (ez_x + ez_w, ez_y + ez_h), (255, 0, 0), 2)
+        cv2.putText(display, "Zona Huevo", (ez_x, ez_y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 0), 1)
 
-        _, encoded_img = cv2.imencode('.jpg', display_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
-        b64_str = base64.b64encode(encoded_img.tobytes()).decode('utf-8')
+        # Dibujar recuadro ROI de la pantalla LCD
+        rx, ry, rw, rh = display_detector.roi_x, display_detector.roi_y, display_detector.roi_w, display_detector.roi_h
+        cv2.rectangle(display, (rx, ry), (rx + rw, ry + rh), (0, 255, 0), 2)
+        cv2.putText(display, "LCD OCR", (rx, ry - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+
+        # Mostrar ÚNICAMENTE "BASCULA: Xg" (Verde si está bloqueado, blanco si no)
+        txt_weight = f"BASCULA: {int(final_weight)}g" if final_weight > 30 else "BASCULA: 0g"
+        txt_color = (0, 255, 0) if is_locked else (255, 255, 255)
+        cv2.putText(display, txt_weight, (440, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, txt_color, 2)
+        if cat != "N/A":
+            cv2.putText(display, f"CAT: {cat}", (440, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+
+        # Dibujar contorno del huevo si fue encontrado
+        if found:
+            display = egg_detector.draw_detection_overlay(display, cnt, ellipse_or_rect, offset_x=ez_x, offset_y=ez_y)
+            try:
+                (cx, cy), _, _ = ellipse_or_rect
+                medidas_txt = f"{largo_cm:.1f}x{ancho_cm:.1f}cm | {vol_cm3:.1f}cm3"
+                cv2.putText(display, medidas_txt, (int(cx) + ez_x - 50, int(cy) + ez_y - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
+            except Exception:
+                pass
+
+        # Generar imagen de diagnóstico si el modo está activo
+        diag_b64 = ""
+        global diagnostic_mode
+        if diagnostic_mode:
+            roi_orig = proc_details.get("roi", display_detector.crop_display(frame))
+            if roi_orig is None or roi_orig.size == 0:
+                roi_orig = np.zeros((100, 200, 3), dtype=np.uint8)
+                
+            roi_enh = proc_details.get("enhanced_roi", np.zeros_like(roi_orig))
+            if roi_enh is None: roi_enh = np.zeros_like(roi_orig)
+            
+            roi_thresh = proc_details.get("thresh", np.zeros_like(roi_orig[:,:,0]))
+            if roi_thresh is None: roi_thresh = np.zeros_like(roi_orig[:,:,0])
+            roi_thresh_color = cv2.cvtColor(roi_thresh, cv2.COLOR_GRAY2BGR)
+            
+            pred_img = roi_enh.copy()
+            if pred_img.shape[:2] != (0,0):
+                for ((bx, by, bw, bh), pred, conf) in proc_details.get("predictions", []):
+                    color = (0, 255, 0) if conf >= 65.0 else (0, 0, 255)
+                    cv2.rectangle(pred_img, (bx, by), (bx+bw, by+bh), color, 2)
+                    cv2.putText(pred_img, f"{pred}({conf:.0f}%)", (bx, by - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
+            
+            h_tgt = max(100, roi_orig.shape[0])
+            def resz(img):
+                if img.size == 0: return np.zeros((h_tgt, 200, 3), dtype=np.uint8)
+                return cv2.resize(img, (int(img.shape[1] * (h_tgt / img.shape[0])), h_tgt))
+                
+            i1, i2, i3, i4 = resz(roi_orig), resz(roi_enh), resz(roi_thresh_color), resz(pred_img)
+            
+            t_row = np.hstack([i1, i2])
+            b_row = np.hstack([i3, i4])
+            mw = max(t_row.shape[1], b_row.shape[1])
+            t_row = cv2.copyMakeBorder(t_row, 0, 0, 0, mw - t_row.shape[1], cv2.BORDER_CONSTANT)
+            b_row = cv2.copyMakeBorder(b_row, 0, 0, 0, mw - b_row.shape[1], cv2.BORDER_CONSTANT)
+            
+            grid = np.vstack([t_row, b_row])
+            
+            info = np.zeros((60, grid.shape[1], 3), dtype=np.uint8)
+            cv2.putText(info, "1.Orig | 2.Preproc | 3.Segm | 4.CNN", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255,255,255), 1)
+            msg_str = status_msg if raw_w < 0 else "OK"
+            if raw_w < 0 and "SIN D" in status_msg: msg_str = "SIN DIGITOS"
+            cv2.putText(info, f"Peso: {raw_w}g | Confianza: {raw_conf:.1f}% | Estado: {msg_str}", (10, 45), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,255,255), 2)
+            
+            dashboard = np.vstack([grid, info])
+            _, encoded_diag = cv2.imencode('.jpg', dashboard, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+            diag_b64 = base64.b64encode(encoded_diag.tobytes()).decode('utf-8')
+
+        # Codificar JPEG base64
+        _, encoded = cv2.imencode('.jpg', display, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
+        b64_str = base64.b64encode(encoded.tobytes()).decode('utf-8')
 
         with frame_lock:
-            camera_frame = display_frame
-            latest_jpeg_b64 = b64_str
+            latest_annotated_b64 = b64_str
+            global latest_diagnostic_b64
+            latest_diagnostic_b64 = diag_b64
 
         time.sleep(0.01)
 
+# API REST FLASK
+
+
+
 @app.route('/status', methods=['GET'])
 def get_status():
-    return jsonify({
-        "weight": current_weight,
-        "category": current_category,
-        "scan_count": scan_count,
-        "last_scanned": last_scanned,
-        "scanned_eggs": scanned_eggs,
-        "camera_index": camera_index,
-        "volume_cm3": current_volume,
-        "vol_ellipsoid": vol_ellipsoid,
-        "vol_revolution": vol_revolution,
-        "vol_density": vol_density,
-        "length_mm": egg_length_mm,
-        "width_mm": egg_width_mm,
-        "px_per_mm": px_per_mm
-    })
-
-@app.route('/current_frame.jpg')
-def current_frame_jpg():
-    global camera_frame
-    with frame_lock:
-        if camera_frame is None:
-            img = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.putText(img, "Camara no iniciada", (180, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (100, 100, 100), 2)
-            _, encoded_image = cv2.imencode('.jpg', img, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
-        else:
-            _, encoded_image = cv2.imencode('.jpg', camera_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
-    return Response(encoded_image.tobytes(), mimetype='image/jpeg')
+    return jsonify(current_state)
 
 @app.route('/feed', methods=['GET'])
-def get_combined_feed():
-    global latest_jpeg_b64, current_weight, current_category, scan_count, last_scanned, scanned_eggs, camera_index
-    global current_volume, vol_ellipsoid, vol_revolution, vol_density, egg_length_mm, egg_width_mm, px_per_mm
-
+def get_feed():
     with frame_lock:
-        b64_frame = latest_jpeg_b64
+        b64_frame = latest_annotated_b64
+    res = current_state.copy()
+    res["image_base64"] = b64_frame
+    return jsonify(res)
 
-    return jsonify({
-        "weight": current_weight,
-        "category": current_category,
-        "scan_count": scan_count,
-        "last_scanned": last_scanned,
-        "scanned_eggs": scanned_eggs,
-        "camera_index": camera_index,
-        "volume_cm3": current_volume,
-        "vol_ellipsoid": vol_ellipsoid,
-        "vol_revolution": vol_revolution,
-        "vol_density": vol_density,
-        "length_mm": egg_length_mm,
-        "width_mm": egg_width_mm,
-        "px_per_mm": px_per_mm,
-        "image_base64": b64_frame
-    })
+@app.route('/set_diagnostic_mode', methods=['POST'])
+def set_diagnostic_mode_api():
+    global diagnostic_mode
+    data = request.json or {}
+    diagnostic_mode = bool(data.get("active", False))
+    return jsonify({"success": True, "diagnostic_mode": diagnostic_mode})
+
+@app.route('/feed_diagnostic', methods=['GET'])
+def get_feed_diagnostic():
+    with frame_lock:
+        b64_frame = latest_diagnostic_b64
+    return jsonify({"image_base64": b64_frame})
 
 @app.route('/get_config', methods=['GET'])
 def get_config():
-    return jsonify({
-        "success": True,
-        "roi_x": roi_x,
-        "roi_y": roi_y,
-        "roi_w": roi_w,
-        "roi_h": roi_h,
-        "egg_zone_x": egg_zone_x,
-        "egg_zone_y": egg_zone_y,
-        "egg_zone_w": egg_zone_w,
-        "egg_zone_h": egg_zone_h,
-        "px_per_mm": px_per_mm,
-        "is_simulation": is_simulation
-    })
+    cfg = config.data.copy()
+    cfg["success"] = True
+    cfg["calibration_status"] = calibration_mgr.status
+    cfg["pixels_per_cm"] = calibration_mgr.pixels_per_cm
+    return jsonify(cfg)
+
+@app.route('/set_calibration_mode', methods=['POST'])
+def set_calibration_mode():
+    global calibration_mode
+    data = request.json or {}
+    calibration_mode = bool(data.get("active", False))
+    return jsonify({"success": True, "calibration_mode": calibration_mode})
+
+@app.route('/calibrate', methods=['POST'])
+def calibrate():
+    data = request.json or {}
+    ref_size_cm = float(data.get("real_size_cm", 5.0))
+    detected_px = float(data.get("detected_pixels", 100.0))
+
+    if detected_px <= 0:
+        return jsonify({"success": False, "message": "Dimensión de píxeles inválida."})
+
+    success, msg = calibration_mgr.calibrate_from_reference(
+        detected_pixels=detected_px,
+        real_size_cm=ref_size_cm,
+        image_width=config.get("camera_width", 640),
+        image_height=config.get("camera_height", 480),
+        camera_idx=camera_mgr.camera_index
+    )
+    return jsonify({"success": success, "message": msg, "pixels_per_cm": calibration_mgr.pixels_per_cm})
 
 @app.route('/update_config', methods=['POST'])
 def update_config():
-    global roi_x, roi_y, roi_w, roi_h, egg_zone_x, egg_zone_y, egg_zone_w, egg_zone_h, px_per_mm
     data = request.json or {}
     
-    if "roi_x" in data: roi_x = int(data["roi_x"])
-    if "roi_y" in data: roi_y = int(data["roi_y"])
-    if "roi_w" in data: roi_w = max(10, int(data["roi_w"]))
-    if "roi_h" in data: roi_h = max(10, int(data["roi_h"]))
-    
-    if "egg_zone_x" in data: egg_zone_x = int(data["egg_zone_x"])
-    if "egg_zone_y" in data: egg_zone_y = int(data["egg_zone_y"])
-    if "egg_zone_w" in data: egg_zone_w = max(10, int(data["egg_zone_w"]))
-    if "egg_zone_h" in data: egg_zone_h = max(10, int(data["egg_zone_h"]))
-    
-    if "px_per_mm" in data: px_per_mm = max(0.1, float(data["px_per_mm"]))
-            
-    save_roi_config()
-    return jsonify({
-        "success": True,
-        "roi_x": roi_x, "roi_y": roi_y, "roi_w": roi_w, "roi_h": roi_h,
-        "egg_zone_x": egg_zone_x, "egg_zone_y": egg_zone_y, "egg_zone_w": egg_zone_w, "egg_zone_h": egg_zone_h,
-        "px_per_mm": px_per_mm
-    })
+    if "roi_x" in data: display_detector.roi_x = int(data["roi_x"])
+    if "roi_y" in data: display_detector.roi_y = int(data["roi_y"])
+    if "roi_w" in data: display_detector.roi_w = max(10, int(data["roi_w"]))
+    if "roi_h" in data: display_detector.roi_h = max(10, int(data["roi_h"]))
+
+    if "egg_zone_x" in data: config.data["egg_zone_x"] = int(data["egg_zone_x"])
+    if "egg_zone_y" in data: config.data["egg_zone_y"] = int(data["egg_zone_y"])
+    if "egg_zone_w" in data: config.data["egg_zone_w"] = max(10, int(data["egg_zone_w"]))
+    if "egg_zone_h" in data: config.data["egg_zone_h"] = max(10, int(data["egg_zone_h"]))
+    if "parallax_factor" in data: config.data["parallax_factor"] = float(data["parallax_factor"])
+
+    if "pixels_per_cm" in data:
+        px_cm = float(data["pixels_per_cm"])
+        config.data["pixels_per_cm"] = px_cm
+    elif "px_per_mm" in data:
+        px_cm = float(data["px_per_mm"]) * 10.0
+        config.data["pixels_per_cm"] = px_cm
+
+    config.save()
+    return jsonify({"success": True, "config": config.data})
 
 @app.route('/reset_config', methods=['POST'])
 def reset_config():
-    global roi_x, roi_y, roi_w, roi_h, egg_zone_x, egg_zone_y, egg_zone_w, egg_zone_h, px_per_mm
-    roi_x = DEFAULT_CONFIG["roi_x"]
-    roi_y = DEFAULT_CONFIG["roi_y"]
-    roi_w = DEFAULT_CONFIG["roi_w"]
-    roi_h = DEFAULT_CONFIG["roi_h"]
-    egg_zone_x = DEFAULT_CONFIG["egg_zone_x"]
-    egg_zone_y = DEFAULT_CONFIG["egg_zone_y"]
-    egg_zone_w = DEFAULT_CONFIG["egg_zone_w"]
-    egg_zone_h = DEFAULT_CONFIG["egg_zone_h"]
-    px_per_mm = DEFAULT_CONFIG["px_per_mm"]
-    save_roi_config()
-    return jsonify({
-        "success": True,
-        "roi_x": roi_x, "roi_y": roi_y, "roi_w": roi_w, "roi_h": roi_h,
-        "egg_zone_x": egg_zone_x, "egg_zone_y": egg_zone_y, "egg_zone_w": egg_zone_w, "egg_zone_h": egg_zone_h,
-        "px_per_mm": px_per_mm
-    })
+    calibration_mgr.reset_calibration()
+    return jsonify({"success": True, "message": "Calibración restablecida."})
 
 @app.route('/move_roi', methods=['POST'])
 def move_roi():
-    global roi_x, roi_y, roi_w, roi_h
     data = request.json or {}
     direction = data.get('direction', '')
     step = data.get('step', 10)
-    if direction == 'up': roi_y = max(0, roi_y - step)
-    elif direction == 'down': roi_y = min(460, roi_y + step)
-    elif direction == 'left': roi_x = max(0, roi_x - step)
-    elif direction == 'right': roi_x = min(620, roi_x + step)
-    elif direction == 'expand_w': roi_w = min(640 - roi_x, roi_w + step)
-    elif direction == 'shrink_w': roi_w = max(10, roi_w - step)
-    elif direction == 'expand_h': roi_h = min(480 - roi_y, roi_h + step)
-    elif direction == 'shrink_h': roi_h = max(10, roi_h - step)
-    save_roi_config()
-    return jsonify({"success": True, "roi_x": roi_x, "roi_y": roi_y, "roi_w": roi_w, "roi_h": roi_h})
+    rx, ry, rw, rh = display_detector.roi_x, display_detector.roi_y, display_detector.roi_w, display_detector.roi_h
+
+    if direction == 'up': ry = max(0, ry - step)
+    elif direction == 'down': ry = min(460, ry + step)
+    elif direction == 'left': rx = max(0, rx - step)
+    elif direction == 'right': rx = min(620, rx + step)
+    elif direction == 'expand_w': rw = min(640 - rx, rw + step)
+    elif direction == 'shrink_w': rw = max(10, rw - step)
+    elif direction == 'expand_h': rh = min(480 - ry, rh + step)
+    elif direction == 'shrink_h': rh = max(10, rh - step)
+
+    display_detector.set_roi(rx, ry, rw, rh)
+    config.update({"roi_x": rx, "roi_y": ry, "roi_w": rw, "roi_h": rh})
+    return jsonify({"success": True, "roi_x": rx, "roi_y": ry, "roi_w": rw, "roi_h": rh})
 
 @app.route('/move_egg_zone', methods=['POST'])
 def move_egg_zone():
-    global egg_zone_x, egg_zone_y, egg_zone_w, egg_zone_h
     data = request.json or {}
     direction = data.get('direction', '')
     step = data.get('step', 15)
-    if direction == 'up': egg_zone_y = max(0, egg_zone_y - step)
-    elif direction == 'down': egg_zone_y = min(460, egg_zone_y + step)
-    elif direction == 'left': egg_zone_x = max(0, egg_zone_x - step)
-    elif direction == 'right': egg_zone_x = min(620, egg_zone_x + step)
-    elif direction == 'expand_w': egg_zone_w = min(640 - egg_zone_x, egg_zone_w + step)
-    elif direction == 'shrink_w': egg_zone_w = max(10, egg_zone_w - step)
-    elif direction == 'expand_h': egg_zone_h = min(480 - egg_zone_y, egg_zone_h + step)
-    elif direction == 'shrink_h': egg_zone_h = max(10, egg_zone_h - step)
-    save_roi_config()
-    return jsonify({"success": True, "egg_zone_x": egg_zone_x, "egg_zone_y": egg_zone_y, "egg_zone_w": egg_zone_w, "egg_zone_h": egg_zone_h})
+    ex, ey, ew, eh = config.get("egg_zone_x", 160), config.get("egg_zone_y", 20), config.get("egg_zone_w", 350), config.get("egg_zone_h", 220)
+
+    if direction == 'up': ey = max(0, ey - step)
+    elif direction == 'down': ey = min(460, ey + step)
+    elif direction == 'left': ex = max(0, ex - step)
+    elif direction == 'right': ex = min(620, ex + step)
+    elif direction == 'expand_w': ew = min(640 - ex, ew + step)
+    elif direction == 'shrink_w': ew = max(10, ew - step)
+    elif direction == 'expand_h': eh = min(480 - ey, eh + step)
+    elif direction == 'shrink_h': eh = max(10, eh - step)
+
+    config.update({"egg_zone_x": ex, "egg_zone_y": ey, "egg_zone_w": ew, "egg_zone_h": eh})
+    return jsonify({"success": True, "egg_zone_x": ex, "egg_zone_y": ey, "egg_zone_w": ew, "egg_zone_h": eh})
+
+@app.route('/list_cameras', methods=['GET'])
+def list_cameras():
+    cams = camera_mgr.list_available_cameras()
+    return jsonify({"cameras": cams})
 
 @app.route('/switch_camera', methods=['POST'])
 def switch_camera():
-    global switch_camera_to
     data = request.json or {}
-    idx = data.get('index', 0)
-    switch_camera_to = int(idx)
-    return jsonify({"success": True, "switching_to": idx})
+    idx = int(data.get('index', 0))
+    camera_mgr.open(idx)
+    return jsonify({"success": True, "camera_index": idx})
 
 @app.route('/release_camera', methods=['POST'])
 def release_camera():
-    global cap
-    with cap_lock:
-        if cap is not None:
-            try:
-                cap.release()
-                print("[OK] Camara liberada por peticion HTTP.")
-            except Exception as e:
-                print(f"[ERR] Error al liberar camara: {e}")
-            cap = None
-    return jsonify({"success": True, "message": "Camara liberada"})
+    camera_mgr.release()
+    return jsonify({"success": True, "message": "Cámara liberada."})
 
 @app.route('/shutdown', methods=['POST'])
 def shutdown_server():
-    global cap
-    with cap_lock:
-        if cap is not None:
-            try:
-                cap.release()
-                print("[OK] Camara liberada antes de apagar servidor.")
-            except Exception as e:
-                print(f"[ERR] Error al liberar camara: {e}")
-            cap = None
-    print("[OK] Apagando servidor Python...")
+    camera_mgr.release()
     def kill_self():
         time.sleep(0.2)
         os._exit(0)
     threading.Thread(target=kill_self, daemon=True).start()
-    return jsonify({"success": True, "message": "Servidor apagandose"})
-
-@app.route('/list_cameras', methods=['GET'])
-def list_cameras():
-    cameras = []
-    if IS_WINDOWS:
-        try:
-            from pygrabber.dshow_graph import FilterGraph
-            graph = FilterGraph()
-            devices = graph.get_input_devices()
-            for i, dev in enumerate(devices):
-                cameras.append({"index": i, "name": dev})
-        except Exception:
-            pass
-    if not cameras:
-        cameras = [{"index": 0, "name": "Cámara Predeterminada"}]
-    return jsonify({"cameras": cameras})
+    return jsonify({"success": True, "message": "Servidor apagándose."})
 
 @app.route('/register', methods=['POST'])
 def register():
-    global scan_count, last_scanned, scanned_eggs
-    scan_count += 1
+    current_state["scan_count"] += 1
     egg_data = {
-        "id": scan_count,
-        "weight": current_weight,
-        "category": current_category,
-        "volume_cm3": current_volume,
+        "id": current_state["scan_count"],
+        "weight": current_state["weight"],
+        "confidence_pct": current_state["confidence_pct"],
+        "category": current_state["category"],
+        "largo_cm": current_state["largo_cm"],
+        "ancho_cm": current_state["ancho_cm"],
+        "volume_cm3": current_state["volume_cm3"],
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     }
-    last_scanned = egg_data
-    scanned_eggs.append(egg_data)
+    current_state["last_scanned"] = egg_data
+    current_state["scanned_eggs"].append(egg_data)
     return jsonify({"success": True, "egg": egg_data})
 
-def run_flask():
-    print("Iniciando Servidor Flask en http://localhost:5000...")
+def main():
+    proc_thread = threading.Thread(target=processing_loop)
+    proc_thread.daemon = True
+    proc_thread.start()
+
+    print("[SERVER] Servidor Flask Inteligente de Clasificación iniciado en http://127.0.0.1:5000")
     app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
 
 if __name__ == '__main__':
-    video_thread = threading.Thread(target=video_capture_loop)
-    video_thread.daemon = True
-    video_thread.start()
-
-    volume_thread = threading.Thread(target=volume_processing_thread)
-    volume_thread.daemon = True
-    volume_thread.start()
-
-    ocr_thread = threading.Thread(target=ocr_worker_process, args=(ocr_in_q, ocr_out_q))
-    ocr_thread.daemon = True
-    ocr_thread.start()
-
-    ocr_dispatch_thread = threading.Thread(target=ocr_processing_thread)
-    ocr_dispatch_thread.daemon = True
-    ocr_dispatch_thread.start()
-
-    run_flask()
+    main()
