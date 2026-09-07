@@ -222,7 +222,7 @@ def processing_loop():
             
         global locked_weight, last_valid_weight, is_locked, missing_egg_counter
         
-        has_valid_weight = (found and 30 < raw_w <= 100)
+        has_valid_weight = (10 <= raw_w <= 100)
         
         if has_valid_weight:
             missing_egg_counter = 0
@@ -277,7 +277,7 @@ def processing_loop():
             "px_per_cm": calibration_mgr.pixels_per_cm,
             "px_per_mm": calibration_mgr.pixels_per_cm / 10.0,
             "calibration_status": calibration_mgr.status,
-            "model_available": digit_recognizer.is_model_available
+            "model_available": getattr(weight_reader, "is_available", False) or digit_recognizer.is_model_available
         })
 
         # 5. Generar Visualización con Overlay
@@ -292,8 +292,17 @@ def processing_loop():
         cv2.rectangle(display, (rx, ry), (rx + rw, ry + rh), (0, 255, 0), 2)
         cv2.putText(display, "LCD OCR", (rx, ry - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
 
+        # Dibujar slots de dígitos de la báscula
+        if proc_details and "slot_predictions" in proc_details:
+            for sp in proc_details["slot_predictions"]:
+                sx, sy, sw, sh = sp["box"]
+                cv2.rectangle(display, (rx + sx, ry + sy), (rx + sx + sw, ry + sy + sh), (0, 255, 120), 1)
+                lbl = sp["label"]
+                if lbl != "blank":
+                    cv2.putText(display, lbl, (rx + sx + 4, ry + sy + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255), 1)
+
         # Mostrar ÚNICAMENTE "BASCULA: Xg" (Verde si está bloqueado, blanco si no)
-        txt_weight = f"BASCULA: {int(final_weight)}g" if final_weight > 30 else "BASCULA: 0g"
+        txt_weight = f"BASCULA: {int(final_weight)}g" if final_weight >= 10 else "BASCULA: 0g"
         txt_color = (0, 255, 0) if is_locked else (255, 255, 255)
         cv2.putText(display, txt_weight, (440, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, txt_color, 2)
         if cat != "N/A":

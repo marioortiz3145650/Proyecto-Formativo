@@ -1,280 +1,288 @@
-import cv2
-import numpy as np
-import re
 import os
 import json
+import cv2
+import numpy as np
 import torch
 import torch.nn as nn
-from torchvision import transforms
 from PIL import Image
 
+try:
+    from scale.display_detector import DisplayDetector
+except ImportError:
+    DisplayDetector = None
+
+
 class DigitCNN(nn.Module):
-    def __init__(self, num_classes=10):
+    """
+    Red Neuronal Convolucional (CNN) en PyTorch para clasificación de dígitos de báscula (7 segmentos).
+    Arquitectura idéntica a la entrenada en Modelo-peso:
+    - Entrada: 1x32x32 (escala de grises)
+    - 2 bloques Conv2D (16 y 32 filtros) con BatchNorm, ReLU y MaxPool
+    - Clasificador con Dropout(0.4) y capa lineal para 11 clases: ['0'-'9', 'blank']
+    """
+    def __init__(self, num_classes=11):
         super(DigitCNN, self).__init__()
         self.features = nn.Sequential(
-            nn.Conv2d(3, 32, kernel_size=3, padding=1),
+            nn.Conv2d(1, 16, 3, padding=1),
+            nn.BatchNorm2d(16),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+
+            nn.Conv2d(16, 32, 3, padding=1),
             nn.BatchNorm2d(32),
-            nn.ReLU(),
-            nn.MaxPool2d(2),
-            
-            nn.Conv2d(32, 64, kernel_size=3, padding=1),
-            nn.BatchNorm2d(64),
-            nn.ReLU(),
-            nn.MaxPool2d(2),
-            
-            nn.Conv2d(64, 128, kernel_size=3, padding=1),
-            nn.BatchNorm2d(128),
             nn.ReLU(),
             nn.MaxPool2d(2),
         )
         self.classifier = nn.Sequential(
-            nn.Dropout(0.5),
-            nn.Linear(128 * 4 * 4, 256),
+            nn.Flatten(),
+            nn.Linear(32 * 8 * 8, 64),
             nn.ReLU(),
-            nn.Dropout(0.5),
-            nn.Linear(256, num_classes)
+            nn.Dropout(0.4),
+            nn.Linear(64, num_classes),
         )
-        
+
     def forward(self, x):
         x = self.features(x)
-        x = x.view(x.size(0), -1)
         x = self.classifier(x)
         return x
 
+
+def preprocesar(gray_crop):
+    """
+    Preprocesamiento idéntico al utilizado durante el entrenamiento del modelo de peso:
+    1. Neutraliza el margen superior derecho (elimina marcas fijas como puntos o iconos)
+    2. Ecualización adaptativa CLAHE (tileGridSize=4x4, clipLimit=1.0)
+    3. Suavizado Gaussiano (5x5)
+    4. Umbralización adaptativa invertida (THRESH_BINARY_INV, block_size=21, C=10)
+    5. Filtrado de ruido por componentes conectados (elimina áreas < 12 px)
+    6. Cierre morfológico con kernel 2x2
+    Preprocesamiento adaptativo para los dígitos de la báscula:
+    1. Si el recorte tiene margen amplio (w >= 28), neutraliza el margen superior derecho (ícono/punto).
+    2. Ecualización adaptativa CLAHE (tileGridSize=4x4, clipLimit=1.0).
+    3. Suavizado Gaussiano suave.
+    4. Umbralización adaptativa invertida (THRESH_BINARY_INV).
+    5. Filtrado de ruido por componentes conectados adaptativo al tamaño (no borra trazos finos del 4).
+    6. Cierre morfológico con kernel 2x2.
+    """
+    if gray_crop is None or gray_crop.size == 0:
+        return gray_crop
+
+    h, w = gray_crop.shape[:2]
+    margen = max(1, int(w * 0.10))
+    gray_crop = gray_crop.copy()
+    gray_crop[0:max(1, int(h * 0.15)), w - margen:w] = int(np.median(gray_crop))
+
+    # Solo neutralizar la esquina superior derecha si el slot tiene suficiente margen
+    # Si el recuadro es estrecho (w < 28), la esquina es parte del dígito (ej: el 4 o 7)
+    if w >= 28 and h >= 35:
+        margen = max(1, int(w * 0.10))
+        gray_crop[0:max(1, int(h * 0.15)), w - margen:w] = int(np.median(gray_crop))
+
+    clahe = cv2.createCLAHE(clipLimit=1.0, tileGridSize=(4, 4))
+    eq = clahe.apply(gray_crop)
+    blur = cv2.GaussianBlur(eq, (5, 5), 0)
+    k_size = (3, 3) if min(h, w) < 25 else (5, 5)
+    blur = cv2.GaussianBlur(eq, k_size, 0)
+    th = cv2.adaptiveThreshold(
+        blur, 255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY_INV,
+        21, 10
+    )
+
+    num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(th, connectivity=8)
+    limpio = np.zeros_like(th)
+    area_minima = 12
+    # Área mínima adaptativa: en recortes pequeños, trazos de 4/7 no se eliminan como ruido
+    area_minima = max(2, min(12, int(h * w * 0.005)))
+    for i in range(1, num_labels):
+        area = stats[i, cv2.CC_STAT_AREA]
+        if area >= area_minima:
+            limpio[labels == i] = 255
+
+    kernel = np.ones((2, 2), np.uint8)
+    limpio = cv2.morphologyEx(limpio, cv2.MORPH_CLOSE, kernel)
+    return limpio
+
+
+def find_digit_split(gray_roi, default_slots=2):
+    """
+    Encuentra el punto de división óptimo entre los dos dígitos (valle o espacio vacío)
+    en lugar de forzar un corte ciego en w // 2. Esto evita cortar trazos del dígito 4 o 5.
+    """
+    h, w = gray_roi.shape[:2]
+    if w < 16:
+        return [0, w // 2, w]
+
+    try:
+        clahe = cv2.createCLAHE(clipLimit=1.0, tileGridSize=(4, 4))
+        eq = clahe.apply(gray_roi)
+        blur = cv2.GaussianBlur(eq, (3, 3), 0)
+        th = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 21, 10)
+
+        # Histograma de columnas (suma de píxeles activos)
+        col_hist = np.sum(th, axis=0) / 255.0
+
+        # Buscar el punto más bajo (valle) en la zona central (entre 35% y 65% del ancho)
+        search_start = int(w * 0.35)
+        search_end = int(w * 0.65)
+        if search_end > search_start + 1:
+            window = 3
+            smoothed = np.convolve(col_hist[search_start:search_end], np.ones(window)/window, mode='same')
+            valley_idx = search_start + int(np.argmin(smoothed))
+            return [0, valley_idx, w]
+    except Exception:
+        pass
+
+    return [0, w // 2, w]
+
+
 class WeightReader:
     """
-    PARTE 5, 6, 8, 9 — LECTURA DE BÁSCULA POR CÁMARA (NUEVO PIPELINE ROBUSTO)
-    Segmenta caracteres, valida encuadre estricto y reconoce con PyTorch 32x32.
+    Lector de peso para básculas digitales mediante segmentación por slots fijos y PyTorch DigitCNN.
+    Lector de peso para básculas digitales mediante segmentación por slots adaptativos y PyTorch DigitCNN.
+    Carga el modelo 'digit_model.pth' y 'labels.json' entrenados específicamente para la báscula.
     """
-    def __init__(self, display_detector, digit_recognizer):
-        self.display_detector = display_detector
-        # Ignoramos digit_recognizer (modelo viejo 28x28) y cargamos el nuevo aquí.
-        self.model = None
-        self.transform = None
-        self.classes = None
-        self.device = torch.device("cpu")
-        self._load_new_model()
+    def __init__(self, display_detector=None, digit_recognizer=None, slots=2, img_size=32):
+        if display_detector is None and DisplayDetector is not None:
+            self.display_detector = DisplayDetector()
+        else:
+            self.display_detector = display_detector
 
-    def _load_new_model(self):
+        self.slots = slots
+        self.img_size = img_size
+        self.classes = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'blank']
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.model = None
+        self.is_available = False
+        self._load_model()
+
+    def _load_model(self):
         try:
             base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             model_path = os.path.join(base_dir, "models", "digit_model.pth")
-            meta_path = os.path.join(base_dir, "models", "digit_model_meta.json")
-            
-            if os.path.exists(model_path) and os.path.exists(meta_path):
-                with open(meta_path, 'r') as f:
-                    meta = json.load(f)
-                self.classes = meta['classes']
-                self.model = DigitCNN(num_classes=len(self.classes)).to(self.device)
-                self.model.load_state_dict(torch.load(model_path, map_location=self.device))
-                self.model.eval()
-                self.transform = transforms.Compose([
-                    transforms.Resize((32, 32)),
-                    transforms.ToTensor(),
-                    transforms.Normalize(meta['mean'], meta['std'])
-                ])
+            labels_path = os.path.join(base_dir, "models", "labels.json")
+
+            if not os.path.exists(model_path):
+                print(f"[WeightReader] Modelo no encontrado en {model_path}")
+                self.is_available = False
+                return
+
+            if os.path.exists(labels_path):
+                with open(labels_path, 'r', encoding='utf-8') as f:
+                    self.classes = json.load(f)
+
+            self.model = DigitCNN(num_classes=len(self.classes)).to(self.device)
+            state_dict = torch.load(model_path, map_location=self.device)
+            self.model.load_state_dict(state_dict)
+            self.model.eval()
+            self.is_available = True
+            print(f"[WeightReader] Modelo PyTorch DigitCNN cargado exitosamente. Clases: {self.classes}")
         except Exception as e:
-            print(f"[WeightReader] Error cargando nuevo modelo: {e}")
+            print(f"[WeightReader] Error al cargar modelo de peso: {e}")
+            self.model = None
+            self.is_available = False
+
+    def predict_slot(self, slot_gray):
+        """
+        Recibe un recorte en escala de grises de una posición de dígito y retorna (clase, confianza_porcentaje)
+        """
+        if self.model is None or slot_gray is None or slot_gray.size == 0:
+            return "blank", 0.0
+
+        proc = preprocesar(slot_gray)
+        pil_img = Image.fromarray(proc).resize((self.img_size, self.img_size))
+        tensor = torch.from_numpy(np.array(pil_img)).float() / 255.0
+        tensor = tensor.unsqueeze(0).unsqueeze(0).to(self.device)  # (1, 1, 32, 32)
+
+        with torch.no_grad():
+            output = self.model(tensor)
+            probs = torch.softmax(output, dim=1)
+            conf, pred_idx = torch.max(probs, 1)
+
+        idx = pred_idx.item()
+        label = self.classes[idx] if idx < len(self.classes) else "blank"
+        conf_pct = float(conf.item()) * 100.0
+        return label, conf_pct
 
     def read_weight(self, frame):
         """
-        Devuelve: (weight: float, confidence: float, status_msg: str, details: dict)
+        Lee el peso del frame de la cámara.
+        Retorna: (weight: float, confidence: float, status_msg: str, proc_details: dict)
         """
-        roi = self.display_detector.crop_display(frame)
-        if roi is None or roi.size == 0:
-            return -1.0, 0.0, "Sin región de pantalla", {}
+        proc_details = {
+            "final_boxes": [],
+            "slot_predictions": [],
+            "raw_str": "",
+            "roi": None,
+            "enhanced_roi": None
+        }
 
-        img = roi.copy()
-        h_img, w_img = img.shape[:2]
-        
-        proc_details = {"final_boxes": [], "invalid_boxes": []}
-
-        # 1. Compensación de FALTA DE LUZ
-        # Al no haber iluminación, el contraste entre el número y el fondo es casi nulo.
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        
-        # Eliminamos el desenfoque extra porque la cámara ya está captando los dígitos borrosos.
-        # Estirar el poco contraste disponible para que ocupe todo el rango (0 a 255)
-        cv2.normalize(gray, gray, 0, 255, cv2.NORM_MINMAX)
-        
-        proc_details["roi"] = img
-        proc_details["enhanced_roi"] = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-        
-        # Threshold: C=5 es más sensible para atrapar los bordes difuminados/borrosos
-        thresh = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 5)
-        
-        # REQUERIMIENTO: Inversión dinámica si la báscula apagó la luz de fondo
-        if np.count_nonzero(thresh) > thresh.size * 0.40:
-            thresh = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 5)
-            
-        # REQUERIMIENTO: Eliminar bordes (5%)
-        margin_y = max(2, int(h_img * 0.05))
-        margin_x = max(2, int(w_img * 0.05))
-        thresh[0:margin_y, :] = 0
-        thresh[-margin_y:, :] = 0
-        thresh[:, 0:margin_x] = 0
-        thresh[:, -margin_x:] = 0
-        
-        proc_details["thresh"] = thresh
-        
-        # REQUERIMIENTO: Diagnóstico exacto
-        pixels_candidatos = np.count_nonzero(thresh)
-        porcentaje = (pixels_candidatos / thresh.size) * 100
-        print(f"\n--- DIAGNÓSTICO BÁSCULA ---")
-        print(f"ROI: OK")
-        print(f"Pixels candidatos: {pixels_candidatos}")
-        print(f"Porcentaje máscara: {porcentaje:.1f}%")
-        
-        # 3. Morfología para conectar segmentos del MISMO dígito
-        # Usamos MORPH_CLOSE (cierra huecos internos sin expandir los bordes exteriores)
-        # Un kernel (4, 10) une las líneas separadas de un "9" sin brincar el espacio negro hacia el "0".
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (4, 10))
-        morph = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
-        
-        # 4. Encontrar cajas iniciales
-        contours_morph, _ = cv2.findContours(morph, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        
-        initial_boxes = []
-        for i, c in enumerate(contours_morph):
-            x, y, w, h = cv2.boundingRect(c)
-            
-            # REQUERIMIENTO: Filtros para rechazar fragmentos rotos y cajas gigantes
-            if h >= h_img * 0.95:
-                continue # Rechaza caja de altura completa (borde)
-            if w >= w_img * 0.55:
-                continue # Rechaza caja demasiado ancha (dos dígitos unidos)
-            if w < 4 or h < h_img * 0.35:
-                continue # Rechaza fragmentos sueltos (debe medir al menos 35% del alto de la pantalla)
-                
-            aspect = w / float(h)
-            if 0.15 <= aspect <= 1.5:
-                initial_boxes.append((x, y, w, h))
-                
-        initial_boxes = sorted(initial_boxes, key=lambda b: b[0])
-        
-        # 5. Filtrado Geométrico y VALIDACIÓN ESTRICTA
-        final_boxes = initial_boxes # Ya los filtramos arriba de forma estricta
-        proc_details["final_boxes"] = final_boxes
-        proc_details["invalid_boxes"] = []
-
-        if not final_boxes:
-            print("No se detectaron dígitos válidos.")
-            print("Resultado: -- g")
-            return -1.0, 0.0, "SIN DÍGITOS", proc_details
-
-        # Validación de separación anómala
-        for i in range(len(final_boxes) - 1):
-            x1, y1, w1, h1 = final_boxes[i]
-            x2, y2, w2, h2 = final_boxes[i+1]
-            gap = x2 - (x1 + w1)
-            # Solapamiento excesivo (> 50% del ancho) = error
-            if gap < - (w1 * 0.5): 
-                return -1.0, 0.0, "Lectura no válida: amontonados", proc_details
-
-        print(f"Dígitos válidos: {len(final_boxes)}")
-        print(f"Bounding boxes: {final_boxes}")
-                
-        if self.model is None:
+        if not self.is_available or self.model is None:
             return -1.0, 0.0, "Modelo de peso no disponible", proc_details
 
-        # 6. Inferencia
-        final_digits = []
+        if self.display_detector is None:
+            return -1.0, 0.0, "Sin detector de pantalla configurado", proc_details
+
+        roi = self.display_detector.crop_display(frame)
+        if roi is None or roi.size == 0:
+            return -1.0, 0.0, "Sin región de pantalla", proc_details
+
+        h_roi, w_roi = roi.shape[:2]
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if len(roi.shape) == 3 else roi.copy()
+
+        proc_details["roi"] = roi
+        proc_details["enhanced_roi"] = roi
+
+        slot_w = w_roi // self.slots
+        # Encuentra división adaptativa entre dígitos (valle)
+        splits = find_digit_split(gray, default_slots=self.slots)
+
+        digitos = []
         confidences = []
-        
-        # Asegurar que las cajas se lean de izquierda a derecha
-        final_boxes = sorted(final_boxes, key=lambda b: b[0])
-        
-        valid_predictions = []
-        
-        for idx, (x, y, w, h) in enumerate(final_boxes):
-            # Recortes cuadrados naturales (evita distorsión al hacer el resize a 32x32)
-            side = max(w, h) + int(max(w, h) * 0.3) # 15% de padding por lado
-            cx, cy = x + w // 2, y + h // 2
-            x1, y1 = cx - side // 2, cy - side // 2
-            x2, y2 = x1 + side, y1 + side
-            
-            x1_clip, y1_clip = max(0, x1), max(0, y1)
-            x2_clip, y2_clip = min(img.shape[1], x2), min(img.shape[0], y2)
-            
-            # Usar la imagen ILUMINADA (enhanced)
-            img_enhanced = proc_details["enhanced_roi"]
-            crop = img_enhanced[y1_clip:y2_clip, x1_clip:x2_clip]
-            
-            # Rellenar con los píxeles de los bordes si el cuadrado sale del ROI
-            top, bottom = max(0, -y1), max(0, y2 - img.shape[0])
-            left, right = max(0, -x1), max(0, x2 - img.shape[1])
-            square = cv2.copyMakeBorder(crop, top, bottom, left, right, cv2.BORDER_REPLICATE)
-            
-            # Redimensionar a 32x32 para el CNN
-            final_32 = cv2.resize(square, (32, 32))
-            
-            # Convertir a RGB y pasar por transformaciones
-            crop_rgb = cv2.cvtColor(final_32, cv2.COLOR_BGR2RGB)
-            img_pil = Image.fromarray(crop_rgb)
-            
-            # REQUERIMIENTO: Guardar los recortes EXACTOS que entran al CNN
-            import os
-            os.makedirs("diagnostics", exist_ok=True)
-            cv2.imwrite(f"diagnostics/digit_{idx}.png", final_32)
-            
-            input_tensor = self.transform(img_pil).unsqueeze(0).to(self.device)
-            
-            with torch.no_grad():
-                outputs = self.model(input_tensor)
-                probs = torch.nn.functional.softmax(outputs, dim=1)[0]
-                conf, pred_idx = torch.max(probs, 0)
-                
-            pred_char = self.classes[pred_idx.item()]
-            conf_val = conf.item() * 100
-            
-            # FILTRO ANTI-REFLEJOS:
-            # Si la IA tiene muy baja confianza (<42%), asumimos que es un reflejo o sombra y lo ignoramos.
-            if conf_val < 42.0:
-                # Se clasifica como ruido/reflejo, no se añade a la lectura
-                proc_details["invalid_boxes"].append((x,y,w,h))
-                continue
-                
-            final_digits.append(pred_char)
-            confidences.append(conf_val)
-            valid_predictions.append(((x,y,w,h), pred_char, conf_val))
+        final_boxes = []
 
-        # REQUERIMIENTO: Los huevos no pesan más de 99 gramos.
-        # Si la cámara capta 3 o más números (ej. un reflejo "1" falso a la izquierda formando "158"),
-        # descartamos el ruido de la izquierda y nos quedamos solo con los últimos 2 dígitos reales.
-        if len(final_digits) > 2:
-            final_digits = final_digits[-2:]
-            confidences = confidences[-2:]
-            valid_predictions = valid_predictions[-2:]
+        for i in range(self.slots):
+            sx = i * slot_w
+            ex = w_roi if i == self.slots - 1 else (i + 1) * slot_w
+        for i in range(len(splits) - 1):
+            sx = splits[i]
+            ex = splits[i + 1]
+            slot_gray = gray[:, sx:ex]
+            
 
-        # REQUERIMIENTO ESTRICTO: Todo peso de huevo válido (31g - 99g) consta de EXACTAMENTE 2 dígitos.
-        # Rechazar lecturas de 1 solo dígito o basuras aisladas para evitar números aleatorios.
-        if len(final_digits) != 2:
-            return -1.0, 0.0, "Requiere exactamente 2 dígitos válidos (30g-99g)", proc_details
+            box = (sx, 0, ex - sx, h_roi)
+            final_boxes.append(box)
 
-        raw_str = "".join(final_digits)
+            label, conf = self.predict_slot(slot_gray)
+            proc_details["slot_predictions"].append({
+                "slot": i,
+                "box": box,
+                "label": label,
+                "confidence": conf
+            })
+
+            if label != "blank":
+                digitos.append(label)
+                confidences.append(conf)
+
+        proc_details["final_boxes"] = final_boxes
+
+        raw = "".join(digitos)
+        proc_details["raw_str"] = raw
         avg_conf = sum(confidences) / len(confidences) if confidences else 0.0
 
-        # REQUERIMIENTO: Diagnóstico por Consola
-        print("\n--- DIAGNÓSTICO BÁSCULA ---")
-        print("ROI: OK")
-        print(f"Dígitos encontrados: {len(valid_predictions)}")
-        print(f"Bounding boxes: {[vp[0] for vp in valid_predictions]}")
-        print(f"Predicciones: {final_digits}")
-        print(f"Confianzas: {[round(c, 1) for c in confidences]}")
-        
-        try:
-            val = float(raw_str)
-            if val > 200.0 and val <= 2000.0:
-                val = round(val / 10.0, 1)
-            
-            print(f"Resultado: {val} g")
-            
+        if not raw:
+            # Ambos slots están en blanco -> pantalla apagada o báscula en cero
+            return 0.0, avg_conf, "0g", proc_details
+
+        if raw.isdigit():
+            val = float(raw)
             if val == 0.0:
                 return 0.0, avg_conf, "0g", proc_details
-            elif 30.0 < val <= 100.0:
+            elif 10.0 <= val <= 150.0:
                 return val, avg_conf, "OK", proc_details
             else:
-                return -1.0, avg_conf, "Lectura fuera de rango (30g-100g)", proc_details
-        except ValueError:
-            print("Resultado: -- g (Error de formato)")
-            return -1.0, avg_conf, "Lectura no válida: formato incorrecto", proc_details
+                return val, avg_conf, "Lectura fuera de rango", proc_details
+
+        return -1.0, avg_conf, "Lectura no numérica", proc_details

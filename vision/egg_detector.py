@@ -225,8 +225,8 @@ class EggDetector:
             try:
                 (cx, cy), (d1, d2), angle = ellipse_or_rect
                 global_ellipse = ((cx + offset_x, cy + offset_y), (d1, d2), angle)
-                # Forma ovalada perfecta en MORADO, grosor 3 para que se vea claro
-                cv2.ellipse(annotated, global_ellipse, (255, 0, 255), 3)
+                # Forma ovalada perfecta en AZUL, grosor 3 para que se vea claro
+                cv2.ellipse(annotated, global_ellipse, (255, 0, 0), 3)
             except Exception:
                 pass
 

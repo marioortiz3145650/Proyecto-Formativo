@@ -246,7 +246,7 @@
                             </UniformGrid>
 
                             <!-- Controles de Mover Zona Huevo -->
-                            <TextBlock Text="🟣 Área del Huevo (Rosa):" FontSize="11" FontWeight="Bold" Foreground="#9333EA" Margin="0,6,0,2"/>
+                            <TextBlock Text="🔵 Área del Huevo (Azul):" FontSize="11" FontWeight="Bold" Foreground="#2563EB" Margin="0,6,0,2"/>
                             <UniformGrid Columns="4" Margin="0,2">
                                 <Button Content="▲ Subir" Click="BtnMoveEggUp_Click" Style="{StaticResource BtnMini}"/>
                                 <Button Content="▼ Bajar" Click="BtnMoveEggDown_Click" Style="{StaticResource BtnMini}"/>
